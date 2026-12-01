@@ -16,7 +16,7 @@ Work order:
 1. Add the corpus manifest and the 10-file `eval-small` fixture.
 2. Write the pure harness tests first: corpus validation, normalization, parity,
    classification, latency statistics, and report rendering.
-3. Write one acceptance test that runs the harness against a two-fixture smoke
+3. Write one acceptance test that runs the harness against a three-fixture smoke
    corpus with `--runs 1`.
 4. Implement the harness until the frozen tests pass.
 5. Run the full 20-run evaluation, commit the Markdown report, update
@@ -34,8 +34,10 @@ existing test suite remains the gate.
 | `scripts/evaluate.py` | Corpus loading, preflight, fresh-copy execution, normalization, parity, classification, latency, report rendering, CLI | New |
 | `tests/fixtures/eval/corpus.json` | Declarative fixture list: name, path, expected tier, comparison | New |
 | `tests/fixtures/projects/eval-small/` | Ten-Python-file clean fixture (nine modules and one test file) for latency and pass evidence | New |
-| `tests/unit/test_eval_harness.py` | Pure-function and failure-mode coverage | New |
+| `tests/unit/test_eval_harness.py` | Pure-function and exit-mapping coverage | New |
+| `tests/unit/test_eval_failure_modes.py` | Setup-failure coverage: missing tool, timeout, stale corpus, normalization | New |
 | `tests/acceptance/test_eval_run.py` | End-to-end smoke run through the harness CLI | New |
+| `tests/acceptance/test_eval_mismatch.py` | Exit-1 parity mismatch and exit-2 stale corpus through the CLI | New |
 | `docs/product/evaluations/005-parity-latency-baseline.md` | Measured report committed as evidence | New |
 | `docs/product/evaluation.md` | Link the first measurement from the current-status section | Modified |
 | `CHANGELOG.md` | Record the evaluation slice | Modified |
@@ -238,7 +240,7 @@ product contract:
 
 | Failure | Behavior | Test |
 |---|---|---|
-| Missing `ruff`, `mypy`, `pytest`, or Strictr | Exit 2 with stderr message; no report claiming a pass | `test_preflight_rejects_missing_tool` |
+| Missing `ruff`, `mypy`, `pytest`, or Strictr | Exit 2 with stderr message; no report claiming a pass | `test_preflight_rejects_missing_tool`, `test_preflight_rejects_unavailable_tool` |
 | Invalid manifest entry, duplicate name, missing path, or bad expected/compare pair | Exit 2 | `test_load_corpus_rejects_bad_entries`, `test_load_corpus_rejects_duplicate_names` |
 | Fixture does not fail at its declared tier | Exit 2 as a stale corpus | `test_baseline_requires_declared_failure`, `test_eval_stale_corpus_exits_two` |
 | Earlier tier fails unexpectedly | Exit 2 | `test_baseline_rejects_unexpected_earlier_failure` |
@@ -282,10 +284,11 @@ product contract:
 | AC-5 | unit | `tests/unit/test_eval_harness.py` | same command | pass |
 | AC-6 | unit, acceptance | `tests/unit/test_eval_harness.py`, `tests/acceptance/test_eval_run.py`, `tests/acceptance/test_eval_mismatch.py` | same command | pass |
 
-Phase 4 added `tests/unit/test_eval_failure_modes.py` and
-`tests/acceptance/test_eval_mismatch.py` after the Phase 5 audit found the
-subprocess setup-failure paths and the end-to-end exit-1 wiring untested. The
-frozen tests at `caf5326` were not edited.
+The Phase 5 audit found the subprocess setup-failure paths and the end-to-end
+exit-1 wiring untested. Phase 4 failure-mode coverage now lives in
+`tests/unit/test_eval_failure_modes.py` and
+`tests/acceptance/test_eval_mismatch.py`; the frozen tests at `caf5326` were not
+edited.
 
 The acceptance smoke test writes a three-entry manifest (`clean`, `ruff-error`,
 and `test-failure`) with absolute paths to the repository fixtures, runs the
@@ -338,8 +341,8 @@ coverage.
 
 ## Public functions for Phase 2 stubs
 
-`scripts/evaluate.py` exports these names; the tests import the module as
-`from scripts import evaluate`.
+`scripts/evaluate.py` exports these names; the tests load the module as
+`scripts.evaluate` after adding the repository root to `sys.path`.
 
 ```python
 type StaticKey = tuple[str, int, int, str, str]

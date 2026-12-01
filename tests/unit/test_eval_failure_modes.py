@@ -31,6 +31,16 @@ def test_preflight_rejects_missing_tool(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 @pytest.mark.ac("AC-1")
+def test_preflight_rejects_unavailable_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    completed = subprocess.CompletedProcess(args=("tool",), returncode=1, stdout="", stderr="")
+    monkeypatch.setattr(evaluate.shutil, "which", lambda name: "ruff")
+    monkeypatch.setattr(evaluate.subprocess, "run", lambda *args, **kwargs: completed)
+
+    with pytest.raises(evaluate.EvaluationError, match="strictr"):
+        evaluate.preflight()
+
+
+@pytest.mark.ac("AC-1")
 def test_preflight_rejects_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     def timeout(*args: object, **kwargs: object) -> None:
         raise subprocess.TimeoutExpired(cmd=("tool",), timeout=1)
