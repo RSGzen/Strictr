@@ -4,7 +4,7 @@
 - Spec: 005
 - Branch: test/005-evaluation-harness
 - Last gate: Phase 1 passed at `7bca602` (2026-12-01)
-- Frozen tests: candidate at the Phase 2 commit; awaiting owner freeze
+- Frozen tests: candidate at `caf5326`; awaiting owner freeze
 - Next command: owner freeze review of `tests/unit/test_eval_harness.py` and
   `tests/acceptance/test_eval_run.py`; Phase 3 starts only after the freeze
 - Spec changes: none since revision 1.0
@@ -29,4 +29,5 @@
   format --check .` -> 111 files already formatted; `uv run ruff check .` ->
   pass; `uv run mypy` -> pass over 31 files; the existing suite excluding the
   new tests -> 371 passed, 8 skipped; collect-only -> 427 tests; the AC map
-  covers AC-1 through AC-6. Awaiting owner review and the test freeze.
+  covers AC-1 through AC-6. Phase 2 test freeze candidate at `caf5326`;
+  awaiting owner review and approval.
