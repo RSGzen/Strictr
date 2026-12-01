@@ -672,7 +672,7 @@ def render_report(result: dict[str, Any]) -> str:
             f"{item.get('baseline_failing_tier') or 'pass'} | {outcome} |"
         )
 
-    lines.extend(["", "## Parity", ""])
+    lines.extend(["", "## Parity (static)", ""])
     parity_lines: list[str] = []
     for item in corpus_items:
         if not isinstance(item, dict):
@@ -687,7 +687,7 @@ def render_report(result: dict[str, Any]) -> str:
                     parity_lines.append(f"- {item.get('name', 'unknown')} {kind}: {value}")
     lines.extend(parity_lines if parity_lines else ["- No static parity differences recorded."])
 
-    lines.extend(["", "## False passes and false positives", ""])
+    lines.extend(["", "## False passes, false positives, and mismatches", ""])
     summary = result.get("summary", {})
     if isinstance(summary, dict):
         lines.append(f"- False passes: {summary.get('false_passes', 0)}")
@@ -709,7 +709,7 @@ def render_report(result: dict[str, Any]) -> str:
             "",
             "## Latency",
             "",
-            "| Fixture | Configuration | min | p50 | p95 | max |",
+            "| Fixture | Configuration | min (ms) | p50 (ms) | p95 (ms) | max (ms) |",
             "|---|---|---:|---:|---:|---:|",
         ]
     )
