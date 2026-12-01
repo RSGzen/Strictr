@@ -257,8 +257,13 @@ Every evaluation report should include:
 
 ## Current status
 
-No measurements have been run. All targets are hypotheses. The next evaluation
-belongs to a later spec; `001-product-discovery` only defines the plan.
+The first fixture-level measurement is in
+[evaluations/005-parity-latency-baseline.md](evaluations/005-parity-latency-baseline.md)
+(spec `005`). It covers six committed fixtures, reports zero parity differences
+and zero false passes or positives, and records cold latency on Windows. It
+covers syntax, lint, type, and test failures only. Mutation, real-repository,
+medium/large, agent-loop, and token measurements have not been run. All targets
+remain hypotheses.
 
 ## References
 
