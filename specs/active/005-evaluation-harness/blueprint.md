@@ -1,7 +1,7 @@
 # Blueprint: Evaluation harness and first parity baseline
 
 - Spec: `specs/active/005-evaluation-harness/spec.md`
-- Status: approved (2026-12-01)
+- Status: approved; implemented and audited (2026-12-01)
 - Owner: Ge Rui Sen
 
 ## Approach
@@ -240,21 +240,21 @@ product contract:
 |---|---|---|
 | Missing `ruff`, `mypy`, `pytest`, or Strictr | Exit 2 with stderr message; no report claiming a pass | `test_preflight_rejects_missing_tool` |
 | Invalid manifest entry, duplicate name, missing path, or bad expected/compare pair | Exit 2 | `test_load_corpus_rejects_bad_entries`, `test_load_corpus_rejects_duplicate_names` |
-| Fixture does not fail at its declared tier | Exit 2 as a stale corpus | `test_baseline_requires_declared_failure` |
+| Fixture does not fail at its declared tier | Exit 2 as a stale corpus | `test_baseline_requires_declared_failure`, `test_eval_stale_corpus_exits_two` |
 | Earlier tier fails unexpectedly | Exit 2 | `test_baseline_rejects_unexpected_earlier_failure` |
 | Strictr emits invalid JSON | Exit 2 | `test_parse_strictr_output_rejects_invalid_json` |
-| Strictr or baseline times out | Exit 2 | `test_run_rejects_timeout` |
-| Strictr passes a fault fixture | False pass recorded; exit 1 | `test_false_pass_is_detected`, `test_main_returns_one_when_summary_not_ok` |
-| Strictr fails a clean fixture | False positive recorded; exit 1 | `test_false_positive_is_detected`, `test_main_returns_one_when_summary_not_ok` |
+| Strictr or baseline times out | Exit 2 | `test_run_rejects_timeout`, `test_preflight_rejects_timeout` |
+| Strictr passes a fault fixture | False pass recorded; exit 1 | `test_classify_detects_false_pass`, `test_main_returns_one_when_summary_not_ok` |
+| Strictr fails a clean fixture | False positive recorded; exit 1 | `test_classify_detects_false_positive`, `test_main_returns_one_when_summary_not_ok` |
 | Setup failure is raised | Exit 2 with a stderr message | `test_main_returns_two_on_evaluation_error` |
-| Strictr fails at the wrong tier | Mismatch recorded; exit 1 | `test_wrong_failing_tier_is_a_mismatch` |
-| Status and exit code disagree with the v1 mapping | Mismatch recorded; exit 1 | `test_status_exit_mismatch` |
-| Later tier is not skipped with `earlier_tier_failed` | Mismatch recorded; exit 1 | `test_later_tier_requires_earlier_tier_failed` |
-| Ruff/mypy key missing or extra | Parity difference recorded; exit 1 | `test_static_parity_reports_differences` |
-| Ruff/mypy severity differs | Severity difference recorded; exit 1 | `test_static_parity_reports_severity` |
-| Pytest test ID missing or extra | Parity difference recorded; exit 1 | `test_pytest_parity_reports_missing_test` |
-| Absolute path or raw message reaches the report | Test fails; renderer only emits relative keys and display commands | `test_report_has_no_absolute_paths` |
-| Nonzero latency run | Recorded as data; does not alter status | `test_summarize_latencies` |
+| Strictr fails at the wrong tier | Mismatch recorded; exit 1 | `test_classify_detects_wrong_failing_tier` |
+| Status and exit code disagree with the v1 mapping | Mismatch recorded; exit 1 | `test_classify_detects_status_exit_mismatch` |
+| Later tier is not skipped with `earlier_tier_failed` | Mismatch recorded; exit 1 | `test_classify_requires_later_tiers_skipped` |
+| Ruff/mypy key missing or extra | Parity difference recorded; exit 1 | `test_diff_keys_reports_missing_and_extra`, `test_eval_parity_mismatch_exits_one` |
+| Ruff/mypy severity differs | Severity difference recorded; exit 1 | `test_diff_keys_reports_severity_only` |
+| Pytest test ID missing or extra | Parity difference recorded; exit 1 | `test_classify_detects_missing_pytest_test`, `test_classify_detects_extra_pytest_test` |
+| Absolute path or raw message reaches the report | Test fails; renderer only emits relative keys and display commands | `test_render_report_has_required_sections_and_relative_paths` |
+| Nonzero latency run | Recorded as data; does not alter status | `test_summarize_latencies_matches_nearest_rank` |
 
 ## Security and trust boundaries
 
@@ -275,12 +275,17 @@ product contract:
 
 | AC | Layer | Test module | Command | Status |
 |---|---|---|---|---|
-| AC-1 | unit, acceptance | `tests/unit/test_eval_harness.py`, `tests/acceptance/test_eval_run.py` | `uv run pytest tests/unit/test_eval_harness.py tests/acceptance/test_eval_run.py -q` | todo |
-| AC-2 | unit | `tests/unit/test_eval_harness.py` | `uv run pytest tests/unit/test_eval_harness.py -q` | todo |
-| AC-3 | unit, acceptance | `tests/unit/test_eval_harness.py`, `tests/acceptance/test_eval_run.py` | `uv run pytest tests/unit/test_eval_harness.py tests/acceptance/test_eval_run.py -q` | todo |
-| AC-4 | unit | `tests/unit/test_eval_harness.py` | `uv run pytest tests/unit/test_eval_harness.py -q` | todo |
-| AC-5 | unit | `tests/unit/test_eval_harness.py` | `uv run pytest tests/unit/test_eval_harness.py -q` | todo |
-| AC-6 | unit, acceptance | `tests/unit/test_eval_harness.py`, `tests/acceptance/test_eval_run.py` | `uv run pytest tests/unit/test_eval_harness.py tests/acceptance/test_eval_run.py -q` | todo |
+| AC-1 | unit, acceptance | `tests/unit/test_eval_harness.py`, `tests/unit/test_eval_failure_modes.py`, `tests/acceptance/test_eval_run.py`, `tests/acceptance/test_eval_mismatch.py` | `uv run pytest tests/unit/test_eval_harness.py tests/unit/test_eval_failure_modes.py tests/acceptance/test_eval_run.py tests/acceptance/test_eval_mismatch.py -q` | pass |
+| AC-2 | unit, acceptance | `tests/unit/test_eval_harness.py`, `tests/unit/test_eval_failure_modes.py`, `tests/acceptance/test_eval_mismatch.py` | same command | pass |
+| AC-3 | unit, acceptance | `tests/unit/test_eval_harness.py`, `tests/acceptance/test_eval_run.py` | same command | pass |
+| AC-4 | unit, acceptance | `tests/unit/test_eval_harness.py`, `tests/acceptance/test_eval_mismatch.py` | same command | pass |
+| AC-5 | unit | `tests/unit/test_eval_harness.py` | same command | pass |
+| AC-6 | unit, acceptance | `tests/unit/test_eval_harness.py`, `tests/acceptance/test_eval_run.py`, `tests/acceptance/test_eval_mismatch.py` | same command | pass |
+
+Phase 4 added `tests/unit/test_eval_failure_modes.py` and
+`tests/acceptance/test_eval_mismatch.py` after the Phase 5 audit found the
+subprocess setup-failure paths and the end-to-end exit-1 wiring untested. The
+frozen tests at `caf5326` were not edited.
 
 The acceptance smoke test writes a three-entry manifest (`clean`, `ruff-error`,
 and `test-failure`) with absolute paths to the repository fixtures, runs the
@@ -294,28 +299,28 @@ coverage.
 
 ## Tasks
 
-- [ ] T-1: Add the corpus manifest, the `eval-small` fixture, `scripts/__init__.py`,
+- [x] T-1: Add the corpus manifest, the `eval-small` fixture, `scripts/__init__.py`,
   annotated `scripts/evaluate.py` stubs, and the frozen unit and acceptance
   tests — verify:
   `uv run pytest tests/unit/test_eval_harness.py tests/acceptance/test_eval_run.py -q`
   (expected: `NotImplementedError`, not import errors); `uv run mypy` and
   `uv run ruff check .` pass — AC: AC-1..AC-6
-- [ ] T-2: Implement corpus loading, preflight, fresh-copy execution, static and
+- [x] T-2: Implement corpus loading, preflight, fresh-copy execution, static and
   pytest normalization, parity diffing, and status/false-pass classification —
   verify: `uv run pytest tests/unit/test_eval_harness.py -q` — AC: AC-1..AC-4
-- [ ] T-3: Implement latency aggregation, result JSON, Markdown rendering, and
+- [x] T-3: Implement latency aggregation, result JSON, Markdown rendering, and
   exit-code mapping — verify: `uv run pytest tests/unit/test_eval_harness.py -q`
   — AC: AC-5, AC-6
-- [ ] T-4: Run the acceptance smoke test against the real harness — verify:
+- [x] T-4: Run the acceptance smoke test against the real harness — verify:
   `uv run pytest tests/acceptance/test_eval_run.py -q` — AC: AC-1, AC-3, AC-4,
   AC-6
-- [ ] T-5: Run the full 20-run evaluation
+- [x] T-5: Run the full 20-run evaluation
   (`uv run python scripts/evaluate.py --runs 20`; record its exit code and any
   finding), commit `docs/product/evaluations/005-parity-latency-baseline.md`,
   update `docs/product/evaluation.md` and `CHANGELOG.md`, and run the full gate
   — verify: `uv run ruff format --check .`, `uv run ruff check .`,
   `uv run mypy`, `uv run pytest -q` — AC: AC-5, AC-6
-- [ ] T-6: Phase 5 read-only audit, collect-only, traceability, and PR readiness
+- [x] T-6: Phase 5 read-only audit, collect-only, traceability, and PR readiness
   — verify: the full gate plus
   `uv run pytest --collect-only -q` and the traceability command from
   `docs/repo-setup.md` — AC: AC-1..AC-6

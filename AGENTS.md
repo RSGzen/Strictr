@@ -8,7 +8,7 @@ compact machine-readable diagnostics.
 
 Current phase: specs `003-check-command` and `004-verification-hardening` are
 implemented, merged, and archived. The `strictr check` command is available.
-Spec `005-evaluation-harness` is approved and in progress (Phase 2): an offline
+Spec `005-evaluation-harness` is in progress (Phase 5 closeout): an offline
 harness for parity, false-pass, and cold-latency evidence.
 
 ## Read order

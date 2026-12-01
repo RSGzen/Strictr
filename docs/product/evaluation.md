@@ -2,7 +2,7 @@
 
 Status: approved (spec 001 archived)
 Owner: Ge Rui Sen
-Last updated: 2026-11-21
+Last updated: 2026-12-01
 Related: [vision.md](vision.md), spec 001 (archived)
 
 ## Purpose

@@ -1,7 +1,7 @@
 # Evaluation 005: Parity and cold-latency baseline
 
-- Date: 2026-12-01T09:32:28.181399+00:00
-- Commit: 718ddcb
+- Date: 2026-12-01T09:51:26.949969+00:00
+- Commit: 4c944d5
 - Command: python scripts/evaluate.py --runs 20
 - Runs: 20
 
@@ -27,11 +27,11 @@
 | type-error | 1 | tier1-types | fail | tier1-types | ok |
 | test-failure | 1 | tier2-pytest | fail | tier2-pytest | ok |
 
-## Parity
+## Parity (static)
 
 - No static parity differences recorded.
 
-## False passes and false positives
+## False passes, false positives, and mismatches
 
 - False passes: 0
 - False positives: 0
@@ -39,20 +39,20 @@
 
 ## Latency
 
-| Fixture | Configuration | min | p50 | p95 | max |
+| Fixture | Configuration | min (ms) | p50 (ms) | p95 (ms) | max (ms) |
 |---|---|---:|---:|---:|---:|
-| clean | strictr | 1883 | 1999 | 2106 | 2138 |
-| clean | baseline | 1147 | 1215 | 1255 | 1257 |
-| eval-small | strictr | 1893 | 1947 | 1985 | 1996 |
-| eval-small | baseline | 1166 | 1193 | 1220 | 1232 |
-| syntax-error | strictr | 181 | 187 | 192 | 193 |
+| clean | strictr | 1916 | 1933 | 1982 | 1983 |
+| clean | baseline | 1159 | 1186 | 1213 | 1218 |
+| eval-small | strictr | 1924 | 2012 | 2035 | 2037 |
+| eval-small | baseline | 1177 | 1216 | 1246 | 1246 |
+| syntax-error | strictr | 178 | 182 | 189 | 189 |
 | syntax-error | baseline | 1 | 1 | 1 | 1 |
-| ruff-error | strictr | 219 | 223 | 231 | 231 |
-| ruff-error | baseline | 25 | 25 | 29 | 29 |
-| type-error | strictr | 1131 | 1159 | 1184 | 1188 |
-| type-error | baseline | 705 | 719 | 737 | 740 |
-| test-failure | strictr | 1919 | 1936 | 1963 | 1973 |
-| test-failure | baseline | 1186 | 1204 | 1219 | 1219 |
+| ruff-error | strictr | 218 | 221 | 248 | 252 |
+| ruff-error | baseline | 24 | 25 | 27 | 33 |
+| type-error | strictr | 1145 | 1158 | 1170 | 1175 |
+| type-error | baseline | 707 | 717 | 731 | 732 |
+| test-failure | strictr | 1937 | 1967 | 2025 | 2027 |
+| test-failure | baseline | 1197 | 1217 | 1234 | 1245 |
 
 ## Method
 

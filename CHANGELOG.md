@@ -35,7 +35,8 @@ Versioning once a public release exists.
   (`005-evaluation-harness`). `scripts/evaluate.py` runs six committed fixtures,
   compares Strictr with raw ruff/mypy/pytest, checks false passes and false
   positives, and records p50/p95 latency in
-  `docs/product/evaluations/005-parity-latency-baseline.md`.
+  `docs/product/evaluations/005-parity-latency-baseline.md`. Failure-mode tests
+  cover missing tools, timeouts, stale corpora, and exit-1 parity mismatches.
 - ADR 0008 (tools may import pure core types), ADR 0009 (v0.1 execution
   refinements for pyright, pytest `xunit1`, Tier 0 budget, and timeout scope),
   and ADR 0010 (owner-approved one-time size exception for spec 003).

@@ -1,15 +1,18 @@
 # Progress: Evaluation harness and first parity baseline
 
-- Phase: 4 Integrate & Verify (T-2..T-5 complete; T-6 audit next)
+- Phase: 5 Closeout & Audit (findings fixed; final verification pending)
 - Spec: 005
 - Branch: test/005-evaluation-harness
-- Last gate: Phase 2 tests frozen at `caf5326` (owner approved 2026-12-01)
+- Last gate: Phase 2 tests frozen at `caf5326`; Phase 5 findings fixed at
+  `4c944d5`
 - Frozen tests: `tests/unit/test_eval_harness.py` and
-  `tests/acceptance/test_eval_run.py` at `caf5326`
-- Next command: T-6 read-only audit: full gate, collect-only, traceability, and
-  diff review against the spec, blueprint, contract, and constitution
+  `tests/acceptance/test_eval_run.py` at `caf5326`; unchanged since the freeze
+- Next command: final full gate, collect-only, traceability, and the second
+  read-only audit, then owner review and merge
 - Spec changes: none since revision 1.0
-- Open items: T-6 audit and PR readiness; merge is the owner's decision
+- Open items: owner merge. After merge, set the spec to `done`, move it to
+  `specs/archive/005-evaluation-harness/`, record the retrospective, and delete
+  the branch.
 
 ## Phase log
 
@@ -30,7 +33,12 @@
   `718ddcb`; 47 unit tests and the acceptance test passed.
 - 2026-12-01: T-4 acceptance smoke passed. T-5 ran the full 20-run evaluation
   at `718ddcb` with exit 0: 6 fixtures, 0 parity differences, 0 false passes,
-  0 false positives, 0 mismatches. The report is committed at `4b61aef` as
-  `docs/product/evaluations/005-parity-latency-baseline.md`, and
-  `docs/product/evaluation.md` and `CHANGELOG.md` are updated. Full gate: format
-  112 files, lint pass, mypy pass over 31 files, 419 passed / 8 skipped.
+  0 false positives, 0 mismatches. The report was committed at `4b61aef`, and
+  `docs/product/evaluation.md` and `CHANGELOG.md` were updated.
+- 2026-12-01: Phase 5 audit found that the subprocess failure-mode paths and
+  the end-to-end exit-1 wiring lacked tests, and that the failure-mode table
+  named stale tests. Added `tests/unit/test_eval_failure_modes.py` and
+  `tests/acceptance/test_eval_mismatch.py`, fixed the report headings and
+  latency units, refreshed the 20-run report at `4c944d5`, and updated the
+  blueprint, `AGENTS.md`, and the evaluation date. The 005 suite is 56 passed;
+  the full gate before the final docs commit was 427 passed / 8 skipped.
