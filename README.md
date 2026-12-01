@@ -13,7 +13,9 @@ Architecture approved. Spec `003-check-command` is implemented and archived: the
 v0.1 check command runs Tier 0 syntax parsing, ruff, mypy or pyright, and the full
 pytest suite. The contract schema, golden fixtures, CLI, and acceptance tests are
 in place. Spec `004-verification-hardening` is implemented and archived; it adds
-edge-case coverage without changing the v0.1 contract. There is no active spec.
+edge-case coverage without changing the v0.1 contract. Spec
+`005-evaluation-harness` is approved and in progress: an offline harness for
+parity, false-pass, and cold-latency evidence.
 
 ## Usage
 
