@@ -339,7 +339,9 @@ coverage.
 ```python
 type StaticKey = tuple[str, int, int, str, str]
 
+
 class EvaluationError(RuntimeError): ...
+
 
 @dataclass(frozen=True, slots=True)
 class CorpusEntry:
@@ -347,6 +349,7 @@ class CorpusEntry:
     path: Path
     expected: str
     compare: str
+
 
 @dataclass(frozen=True, slots=True)
 class CommandResult:
@@ -356,6 +359,7 @@ class CommandResult:
     stderr: str
     duration_ms: int
 
+
 @dataclass(frozen=True, slots=True)
 class StrictrResult:
     status: str
@@ -364,6 +368,7 @@ class StrictrResult:
     tiers: dict[str, dict[str, Any]]
     duration_ms: int
 
+
 @dataclass(frozen=True, slots=True)
 class BaselineResult:
     failing_tier: str | None
@@ -371,6 +376,7 @@ class BaselineResult:
     static_keys: tuple[StaticKey, ...]
     failing_tests: frozenset[str]
     duration_ms: int
+
 
 def load_corpus(path: Path) -> tuple[CorpusEntry, ...]: ...
 def preflight() -> dict[str, str]: ...
@@ -382,8 +388,12 @@ def normalize_strictr_static(result: StrictrResult, tier: str) -> tuple[StaticKe
 def normalize_ruff(stdout: str, root: Path) -> tuple[StaticKey, ...]: ...
 def normalize_mypy(stdout: str, root: Path) -> tuple[StaticKey, ...]: ...
 def normalize_pytest_junit(xml_path: Path, root: Path) -> frozenset[str]: ...
-def diff_keys(expected: Iterable[StaticKey], actual: Iterable[StaticKey]) -> dict[str, list[str]]: ...
-def classify(entry: CorpusEntry, strictr: StrictrResult, baseline: BaselineResult) -> tuple[str, ...]: ...
+def diff_keys(
+    expected: Iterable[StaticKey], actual: Iterable[StaticKey]
+) -> dict[str, list[str]]: ...
+def classify(
+    entry: CorpusEntry, strictr: StrictrResult, baseline: BaselineResult
+) -> tuple[str, ...]: ...
 def summarize_latencies(values: Sequence[int]) -> dict[str, int]: ...
 def render_report(result: dict[str, Any]) -> str: ...
 def evaluate(corpus: tuple[CorpusEntry, ...], runs: int) -> dict[str, Any]: ...
