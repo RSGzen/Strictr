@@ -151,24 +151,16 @@ def test_load_local_manifest(tmp_path: Path) -> None:
         pytest.param(lambda entry: entry.update(python="3.11"), id="python"),
         pytest.param(lambda entry: entry.update(platforms=["darwin"]), id="platform"),
         pytest.param(lambda entry: entry.update(install="bogus"), id="install"),
-        pytest.param(
-            lambda entry: entry["seed"].update(path="other/fault.py"), id="seed-path"
-        ),
-        pytest.param(
-            lambda entry: entry["seed"].update(expected_total=0), id="seed-total"
-        ),
-        pytest.param(
-            lambda entry: entry["seed"].update(compare="mypy"), id="seed-compare"
-        ),
+        pytest.param(lambda entry: entry["seed"].update(path="other/fault.py"), id="seed-path"),
+        pytest.param(lambda entry: entry["seed"].update(expected_total=0), id="seed-total"),
+        pytest.param(lambda entry: entry["seed"].update(compare="mypy"), id="seed-compare"),
         pytest.param(
             lambda entry: entry["seed"].update(content_file="seeds/missing.py"),
             id="seed-content",
         ),
     ],
 )
-def test_load_manifest_rejects_invalid_local_entry(
-    tmp_path: Path, mutate: object
-) -> None:
+def test_load_manifest_rejects_invalid_local_entry(tmp_path: Path, mutate: object) -> None:
     entry = _entry(tmp_path)
     assert callable(mutate)
     mutate(entry)

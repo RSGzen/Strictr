@@ -70,9 +70,7 @@ _ENTRY_FIELDS = frozenset(
         "url",
     }
 )
-_SEED_FIELDS = frozenset(
-    {"compare", "content_file", "expected_tier", "expected_total", "path"}
-)
+_SEED_FIELDS = frozenset({"compare", "content_file", "expected_tier", "expected_total", "path"})
 _IGNORE = shutil.ignore_patterns(
     ".git",
     ".mypy_cache",
@@ -302,25 +300,17 @@ def prepare_env(entry: RepoEntry, source: Path, cache: Path) -> EnvInfo:
         r"(\d+\.\d+\.\d+)",
     )
     mypy_version = _parse_version(
-        _run_checked(
-            [str(python), "-m", "mypy", "--version"], cwd=source, timeout=60
-        ).stdout,
+        _run_checked([str(python), "-m", "mypy", "--version"], cwd=source, timeout=60).stdout,
         r"(\d+\.\d+\.\d+)",
     )
     strictr_version = _parse_version(
-        _run_checked(
-            [str(python), "-m", "strictr", "--version"], cwd=source, timeout=60
-        ).stdout,
+        _run_checked([str(python), "-m", "strictr", "--version"], cwd=source, timeout=60).stdout,
         r"(\d+\.\d+\.\d+)",
     )
     if ruff_version != entry.tools["ruff"]:
-        raise EvaluationError(
-            f"{entry.name}: ruff {ruff_version} != {entry.tools['ruff']}"
-        )
+        raise EvaluationError(f"{entry.name}: ruff {ruff_version} != {entry.tools['ruff']}")
     if mypy_version != entry.tools["mypy"]:
-        raise EvaluationError(
-            f"{entry.name}: mypy {mypy_version} != {entry.tools['mypy']}"
-        )
+        raise EvaluationError(f"{entry.name}: mypy {mypy_version} != {entry.tools['mypy']}")
     return EnvInfo(
         python=str(python),
         ruff=str(ruff),
@@ -357,9 +347,7 @@ def run_strictr(entry: RepoEntry, source: Path, env: EnvInfo) -> StrictrResult:
         "mypy",
         *entry.paths,
     )
-    result = _run_timed(
-        command, cwd=source, env=_tool_env(env), timeout=300
-    )
+    result = _run_timed(command, cwd=source, env=_tool_env(env), timeout=300)
     if result.returncode not in (0, 1, 2):
         raise EvaluationError(f"{entry.name}: strictr exit {result.returncode}")
     try:
@@ -396,9 +384,7 @@ def run_baseline(entry: RepoEntry, source: Path, env: EnvInfo) -> BaselineResult
         "--",
         *paths,
     )
-    ruff_result = _run_timed(
-        ruff_command, cwd=source, env=_tool_env(env), timeout=300
-    )
+    ruff_result = _run_timed(ruff_command, cwd=source, env=_tool_env(env), timeout=300)
     commands.append(ruff_result)
     if ruff_result.returncode == 2:
         raise EvaluationError(f"{entry.name}: ruff failed: {ruff_result.stderr[:300]}")
@@ -421,9 +407,7 @@ def run_baseline(entry: RepoEntry, source: Path, env: EnvInfo) -> BaselineResult
         "--",
         *paths,
     )
-    mypy_result = _run_timed(
-        mypy_command, cwd=source, env=_tool_env(env), timeout=300
-    )
+    mypy_result = _run_timed(mypy_command, cwd=source, env=_tool_env(env), timeout=300)
     commands.append(mypy_result)
     if mypy_result.returncode == 2:
         raise EvaluationError(f"{entry.name}: mypy failed: {mypy_result.stderr[:300]}")
@@ -521,9 +505,7 @@ def normalize_strictr(result: dict[str, Any], tier: str) -> tuple[Finding, ...]:
     return tuple(findings)
 
 
-def diff_findings(
-    expected: Iterable[Finding], actual: Iterable[Finding]
-) -> dict[str, list[str]]:
+def diff_findings(expected: Iterable[Finding], actual: Iterable[Finding]) -> dict[str, list[str]]:
     """Compare expected and actual findings as multisets."""
     expected_list = list(expected)
     actual_list = list(actual)
@@ -588,11 +570,7 @@ def compare_truncation(
     parity = diff_findings(limited, actual)
     truncated = bool(meta.get("truncated", False))
     total_raw = meta.get("total_diagnostics")
-    total = (
-        total_raw
-        if isinstance(total_raw, int) and not isinstance(total_raw, bool)
-        else None
-    )
+    total = total_raw if isinstance(total_raw, int) and not isinstance(total_raw, bool) else None
     mismatches: list[str] = []
     if raw_count > 20:
         if not truncated:
@@ -661,9 +639,7 @@ def evaluate(entries: tuple[RepoEntry, ...], runs: int) -> dict[str, Any]:
                 strictr_latencies.append(strictr.duration_ms)
                 baseline_latencies.append(baseline.duration_ms)
                 if baseline.failing_tier is not None or baseline.findings:
-                    raise EvaluationError(
-                        f"{entry.name}: clean baseline has findings"
-                    )
+                    raise EvaluationError(f"{entry.name}: clean baseline has findings")
                 if strictr.status != "pass" or strictr.exit_code != 0:
                     clean_false_positive = True
                     clean_mismatches.append(
@@ -681,9 +657,7 @@ def evaluate(entries: tuple[RepoEntry, ...], runs: int) -> dict[str, Any]:
                 else:
                     clean_tier2 = {
                         "status": _as_str(tier2.get("status") or "", "tier2 status"),
-                        "reason": _as_str(
-                            tier2.get("skipped_reason") or "", "tier2 reason"
-                        ),
+                        "reason": _as_str(tier2.get("skipped_reason") or "", "tier2 reason"),
                     }
                     if (
                         clean_tier2["status"] != "skipped"
@@ -707,8 +681,7 @@ def evaluate(entries: tuple[RepoEntry, ...], runs: int) -> dict[str, Any]:
         if seeded is not None:
             false_passes += 1 if seeded["false_pass"] else 0
             parity_differences += sum(
-                len(seeded[key])
-                for key in ("missing", "extra", "severity", "message", "duplicate")
+                len(seeded[key]) for key in ("missing", "extra", "severity", "message", "duplicate")
             )
             truncation_differences += 1 if seeded["truncation"]["mismatches"] else 0
         false_positives += 1 if clean_false_positive else 0
@@ -741,12 +714,7 @@ def evaluate(entries: tuple[RepoEntry, ...], runs: int) -> dict[str, Any]:
                 },
             }
         )
-    ok = not (
-        false_passes
-        or false_positives
-        or parity_differences
-        or truncation_differences
-    )
+    ok = not (false_passes or false_positives or parity_differences or truncation_differences)
     limitations = [
         "Initial corpus; claims are limited to these pinned repositories.",
         "Static tiers only; pytest is never executed.",
@@ -968,9 +936,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0 if isinstance(summary, dict) and summary.get("ok") else 1
 
 
-def _seeded_result(
-    entry: RepoEntry, source: Path, env: EnvInfo
-) -> dict[str, Any] | None:
+def _seeded_result(entry: RepoEntry, source: Path, env: EnvInfo) -> dict[str, Any] | None:
     if entry.seed is None:
         return None
     seed = entry.seed
@@ -985,8 +951,7 @@ def _seeded_result(
         strictr = run_strictr(entry, strictr_copy, env)
     if baseline.failing_tier != seed.expected_tier:
         raise EvaluationError(
-            f"{entry.name}: seed failed at {baseline.failing_tier}, "
-            f"expected {seed.expected_tier}"
+            f"{entry.name}: seed failed at {baseline.failing_tier}, expected {seed.expected_tier}"
         )
     if len(baseline.findings) != seed.expected_total:
         raise EvaluationError(
@@ -996,9 +961,7 @@ def _seeded_result(
     false_pass = strictr.status == "pass" or strictr.exit_code == 0
     tier = strictr.tiers.get(seed.expected_tier)
     findings = normalize_strictr(strictr.tiers, seed.expected_tier) if tier else ()
-    expected = (
-        baseline.findings[:20] if len(baseline.findings) > 20 else baseline.findings
-    )
+    expected = baseline.findings[:20] if len(baseline.findings) > 20 else baseline.findings
     parity = diff_findings(expected, findings)
     meta = tier.get("meta", {}) if tier else {}
     truncation = compare_truncation(
@@ -1047,9 +1010,7 @@ def _parse_entry(raw: Any, index: int, manifest_dir: Path) -> RepoEntry:
     )
     if not platforms or any(item not in _ALLOWED_PLATFORMS for item in platforms):
         raise EvaluationError(f"{name}: invalid platforms {list(platforms)}")
-    paths = tuple(
-        _relative_string(item, "paths") for item in _as_list(data.get("paths"), "paths")
-    )
+    paths = tuple(_relative_string(item, "paths") for item in _as_list(data.get("paths"), "paths"))
     if not paths:
         raise EvaluationError(f"{name}: empty paths")
     type_checker = _as_str(data.get("type_checker"), "type_checker")
@@ -1075,23 +1036,17 @@ def _parse_entry(raw: Any, index: int, manifest_dir: Path) -> RepoEntry:
         raise EvaluationError(f"{name}: groups require editable or lockfile")
     requirements_raw = data.get("requirements")
     requirements = (
-        _as_str(requirements_raw, "requirements")
-        if requirements_raw is not None
-        else None
+        _as_str(requirements_raw, "requirements") if requirements_raw is not None else None
     )
     if install == "requirements":
         requirements = requirements or "requirements.txt"
     elif requirements is not None:
         raise EvaluationError(f"{name}: requirements only valid for requirements mode")
     seed = (
-        _parse_seed(data.get("seed"), paths, manifest_dir)
-        if data.get("seed") is not None
-        else None
+        _parse_seed(data.get("seed"), paths, manifest_dir) if data.get("seed") is not None else None
     )
     archive_raw = data.get("archive_sha256")
-    archive_sha256 = (
-        _as_str(archive_raw, "archive_sha256") if archive_raw is not None else None
-    )
+    archive_sha256 = _as_str(archive_raw, "archive_sha256") if archive_raw is not None else None
     if archive_sha256 is not None and not re.match(r"^[0-9a-f]{64}$", archive_sha256):
         raise EvaluationError(f"{name}: invalid archive_sha256")
     local_path: Path | None = None
@@ -1204,9 +1159,7 @@ def _as_int(value: Any, field: str) -> int:
     return value
 
 
-def _check_keys(
-    mapping: dict[str, Any], allowed: set[str] | frozenset[str], field: str
-) -> None:
+def _check_keys(mapping: dict[str, Any], allowed: set[str] | frozenset[str], field: str) -> None:
     unknown = set(mapping) - allowed
     if unknown:
         raise EvaluationError(f"{field} has unknown fields: {sorted(unknown)}")
@@ -1373,8 +1326,7 @@ def _run_checked(
     result = _run_timed(command, cwd=cwd, env=env, timeout=timeout)
     if result.returncode != 0:
         raise EvaluationError(
-            f"command failed ({result.returncode}): {' '.join(command[:4])}: "
-            f"{result.stderr[-300:]}"
+            f"command failed ({result.returncode}): {' '.join(command[:4])}: {result.stderr[-300:]}"
         )
     return result
 

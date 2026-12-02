@@ -54,9 +54,7 @@ def _project(tmp_path: Path) -> Path:
 
 
 @pytest.mark.ac("AC-1")
-def test_no_tests_flag_sets_context(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_no_tests_flag_sets_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path)
     captured: list[CheckContext] = []
 

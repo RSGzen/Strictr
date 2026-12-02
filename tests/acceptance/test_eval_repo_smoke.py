@@ -47,7 +47,7 @@ def _project(tmp_path: Path) -> Path:
         encoding="utf-8",
     )
     (project / "pyproject.toml").write_text(
-        '[project]\n'
+        "[project]\n"
         'name = "demo"\n'
         'version = "0.1.0"\n'
         'requires-python = ">=3.12"\n'
@@ -119,9 +119,7 @@ def test_repository_harness_smoke(tmp_path: Path) -> None:
     manifest = _manifest(tmp_path, project)
     out = tmp_path / "out"
 
-    code = repos.main(
-        ["--corpus", str(manifest), "--out", str(out), "--runs", "1"]
-    )
+    code = repos.main(["--corpus", str(manifest), "--out", str(out), "--runs", "1"])
 
     assert code == 0
     assert not (project / "sentinel.txt").exists()

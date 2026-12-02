@@ -116,9 +116,7 @@ def test_apply_seed_writes_file(tmp_path: Path) -> None:
     (source / "src/demo").mkdir(parents=True)
     entry = _entry(path=source, seed=_seed())
     repos.apply_seed(entry, source)
-    assert (source / "src/demo/_eval_fault.py").read_text(encoding="utf-8") == (
-        "import os\n"
-    )
+    assert (source / "src/demo/_eval_fault.py").read_text(encoding="utf-8") == ("import os\n")
 
 
 @pytest.mark.ac("AC-8")
@@ -127,45 +125,31 @@ def test_main_returns_two_on_manifest_failure(
 ) -> None:
     manifest = tmp_path / "bad.json"
     manifest.write_text("{not json", encoding="utf-8")
-    code = repos.main(
-        ["--corpus", str(manifest), "--out", str(tmp_path / "out"), "--runs", "1"]
-    )
+    code = repos.main(["--corpus", str(manifest), "--out", str(tmp_path / "out"), "--runs", "1"])
     assert code == 2
     assert capsys.readouterr().err
 
 
 @pytest.mark.ac("AC-8")
-def test_main_returns_two_on_empty_corpus(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_main_returns_two_on_empty_corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(repos, "load_repo_manifest", lambda path: ())
-    code = repos.main(
-        ["--corpus", str(tmp_path / "empty.json"), "--out", str(tmp_path / "out")]
-    )
+    code = repos.main(["--corpus", str(tmp_path / "empty.json"), "--out", str(tmp_path / "out")])
     assert code == 2
 
 
 @pytest.mark.ac("AC-8")
-def test_main_returns_one_on_mismatch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_main_returns_one_on_mismatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(repos, "load_repo_manifest", lambda path: (object(),))
     monkeypatch.setattr(repos, "evaluate", lambda entries, runs: _result(ok=False))
     monkeypatch.setattr(repos, "write_outputs", lambda result, out: None)
-    code = repos.main(
-        ["--corpus", str(tmp_path / "corpus.json"), "--out", str(tmp_path / "out")]
-    )
+    code = repos.main(["--corpus", str(tmp_path / "corpus.json"), "--out", str(tmp_path / "out")])
     assert code == 1
 
 
 @pytest.mark.ac("AC-8")
-def test_main_returns_zero_when_ok(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_main_returns_zero_when_ok(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(repos, "load_repo_manifest", lambda path: (object(),))
     monkeypatch.setattr(repos, "evaluate", lambda entries, runs: _result(ok=True))
     monkeypatch.setattr(repos, "write_outputs", lambda result, out: None)
-    code = repos.main(
-        ["--corpus", str(tmp_path / "corpus.json"), "--out", str(tmp_path / "out")]
-    )
+    code = repos.main(["--corpus", str(tmp_path / "corpus.json"), "--out", str(tmp_path / "out")])
     assert code == 0
