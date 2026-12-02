@@ -3,12 +3,11 @@
 - Phase: 2 Stub & Test
 - Spec: 006
 - Branch: feat/006-real-repository-parity
-- Last gate: Phase 1 approved; Phase 2 tests written and failing for the expected
-  reasons; freeze commit pending
+- Last gate: Phase 1 approved; Phase 2 tests frozen at `6b47887`
 - Frozen tests: `tests/unit/test_static_only.py`,
   `tests/acceptance/test_no_tests.py`, `tests/unit/test_eval_repos.py`,
   `tests/unit/test_eval_repo_failure_modes.py`,
-  `tests/acceptance/test_eval_repo_smoke.py` at the Phase 2 commit
+  `tests/acceptance/test_eval_repo_smoke.py` at `6b47887`
 - Next command (Phase 3, T-2): `uv run pytest tests/unit/test_static_only.py
   tests/acceptance/test_no_tests.py -q`
 - Spec changes: revision 0.2 records the Phase 1 spike findings: per-repository
@@ -92,4 +91,5 @@ Key findings:
 - 2026-12-02: Phase 1 approved; README status updated. Phase 2 added the
   `--no-tests` plumbing and stubs, the repository manifest and seeds, and 43
   frozen tests. Mypy and ruff pass; existing tests pass; the new tests fail for
-  the expected disabled-path and `NotImplementedError` reasons.
+  the expected disabled-path and `NotImplementedError` reasons. Frozen at
+  `6b47887`.
