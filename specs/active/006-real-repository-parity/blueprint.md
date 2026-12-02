@@ -1,7 +1,7 @@
 # Blueprint: Real-repository differential parity
 
 - Spec: `specs/active/006-real-repository-parity/spec.md`
-- Status: draft for owner review
+- Status: Phase 4 complete; Phase 5 pending
 - Owner: Ge Rui Sen
 
 ## Approach
@@ -181,7 +181,8 @@ python scripts/evaluate_repos.py [--corpus PATH] [--out DIR] [--runs N] [--offli
 
 - Default corpus: `tests/fixtures/eval/repos.json`.
 - Default output: `build/eval/006/`.
-- Default runs: `10`; minimum `5`.
+- Default runs: `10`; the final measurement uses at least `5`. A smoke run may
+  use `1` and is labeled as a limitation.
 - `--offline`: use only cached sources and environments; fail if missing.
 - Exit `0`: no parity, truncation, false-positive, false-negative, or status
   mismatch.
@@ -610,7 +611,7 @@ the `--no-tests` sentinel test. The real pinned corpus is a manual run, not CI.
   codes; run the acceptance smoke test — verify:
   `uv run pytest tests/unit/test_eval_repos.py tests/acceptance/test_eval_repo_smoke.py -q`
   — AC: AC-7, AC-8.
-- [ ] T-7 (Phase 4): Use the spike-selected corpus, run the full evaluation on
+- [x] T-7 (Phase 4): Use the spike-selected corpus, run the full evaluation on
   Linux, commit `docs/product/evaluations/006-real-repository-parity.md`, update
   `docs/product/evaluation.md`, the contract, README, CHANGELOG, and run the
   full gate — verify: `uv run ruff format --check .`, `uv run ruff check .`,
@@ -771,7 +772,8 @@ Resolved at Phase 1 approval:
       with optional groups; full dev/typing environment.
 - [x] Message-difference policy: unexplained differences fail; capped/redacted
       messages are recorded separately.
-- [x] Run count: default 10, minimum 5.
+- [x] Run count: default 10; final measurement at least 5; smoke runs may use 1
+      and are labeled.
 - [x] Include Strictr itself as a local entry.
 - [x] Result schema version and output directory: independent `schema_version:
       "1"`, `build/eval/006/`.

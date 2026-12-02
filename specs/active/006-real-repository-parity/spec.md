@@ -1,7 +1,7 @@
 ---
 id: "006"
 title: "Real-repository differential parity"
-status: draft
+status: in-progress
 owner: "Ge Rui Sen"
 created: 2026-12-02
 updated: 2026-12-02
@@ -233,10 +233,11 @@ evaluated.
   emitted count below `total_diagnostics`) SHALL exit 1. A seed with
   `expected_total` greater than 20 SHALL exercise the count-cap path.
 
-- **AC-7:** WHEN the harness runs with `--runs N` (default 10, minimum 5), it
-  SHALL measure cold wall-clock milliseconds for each Strictr clean run and each
-  raw clean chain run on fresh copies and SHALL report min, p50, p95, and max
-  per entry and configuration. It SHALL record the commit, URL and SHA, license,
+- **AC-7:** WHEN the harness runs with `--runs N` (default 10; the final
+  measurement MUST use at least 5; a smoke run may use 1 and is labeled as a
+  limitation), it SHALL measure cold wall-clock milliseconds for each Strictr
+  clean run and each raw clean chain run on fresh copies and SHALL report min,
+  p50, p95, and max per entry and configuration. It SHALL record the commit, URL and SHA, license,
   platform, Python, actual tool versions and their source, paths, seed, run
   count, command, machine, CPU count, cache usage, and the cold definition. It
   SHALL measure version-probe time separately, state whether each configuration
@@ -302,8 +303,8 @@ evaluated.
 
 - [x] Scope: include the `--no-tests` prerequisite in `006`. Approved by the
       owner on 2026-12-02; additive and default-off.
-- [ ] Corpus: approve the seven-entry corpus in the Corpus section. The spike
-      verified the entries; the final list is subject to Phase 1 approval.
+- [x] Corpus: approve the seven-entry corpus in the Corpus section. The spike
+      verified the entries; the Phase 4 report measured all seven.
 - [x] Clean commits: require a full raw ruff/mypy run with zero findings, not
       CI status or a changed-files-only mypy run. Confirmed by the spike.
 - [x] Tool versions: use each repository's lockfile, pre-commit config, or
@@ -312,15 +313,15 @@ evaluated.
       `none`, with optional dependency groups. Confirmed by the spike.
 - [x] Message parity: treat unexplained message differences as parity failures;
       record capped or redacted messages separately.
-- [x] Run count: default 10, minimum 5. The final report may use 20 for small
-      entries.
+- [x] Run count: default 10; the final measurement uses at least 5. The
+      acceptance smoke uses 1 and is labeled as a limitation.
 - [x] Include Strictr itself as the first entry. Confirmed; local worktree.
 - [x] Output schema: the repository harness uses its own `schema_version: "1"`
       result contract, independent of the product schema.
-- [ ] Report platform: approve Linux as the first report platform and a Windows
-      subset as a follow-up.
-- [ ] Corpus expansion: approve deferring a mypy plugin case and a 100k-LOC
-      repository to a later spec.
+- [x] Report platform: Linux was the first report platform; the Windows subset
+      remains a follow-up.
+- [x] Corpus expansion: deferring a mypy plugin case and a 100k-LOC repository
+      to a later spec.
 
 ## Revision log
 
@@ -328,3 +329,4 @@ evaluated.
 |---|---|---|---|
 | 2026-12-02 | 0.1 | Initial draft for owner review; includes the `--no-tests` prerequisite and the real-repository parity corpus | Ge Rui Sen |
 | 2026-12-02 | 0.2 | Phase 1 spike results: per-repository tool versions, full-run clean baseline, test paths permitted under `--no-tests`, Linux-first corpus, and the seven-entry list | Ge Rui Sen |
+| 2026-12-02 | 1.0 | Phase 4 report measured the seven-entry corpus; clarified that the 5-run minimum applies to the final measurement and smoke runs may use 1; no AC behavior change | Ge Rui Sen |

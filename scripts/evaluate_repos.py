@@ -774,13 +774,77 @@ def render_report(result: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
+            "## Summary",
+            "",
+            "| Metric | Value |",
+            "|---|---|",
+        ]
+    )
+    summary = result.get("summary", {})
+    if isinstance(summary, dict):
+        for key in (
+            "entries",
+            "false_passes",
+            "false_positives",
+            "parity_differences",
+            "truncation_differences",
+            "ok",
+        ):
+            lines.append(f"| {key} | {summary.get(key, '')} |")
+    entries = result.get("entries", [])
+    lines.extend(
+        [
+            "",
+            "## Corpus provenance",
+            "",
+            "| Entry | License | Python | Platforms | Ruff | mypy | Tools source | Install |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+    )
+    if isinstance(entries, list):
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            tools = entry.get("tools", {})
+            if not isinstance(tools, dict):
+                tools = {}
+            platforms = ", ".join(str(item) for item in entry.get("platforms", []))
+            lines.append(
+                f"| {entry.get('name', 'unknown')} | {entry.get('license', '')} | "
+                f"{entry.get('python', '')} | {platforms} | "
+                f"{tools.get('ruff', '')} | {tools.get('mypy', '')} | "
+                f"{entry.get('tools_source', '')} | {entry.get('install', '')} |"
+            )
+    lines.extend(
+        [
+            "",
+            "## Actual tool versions",
+            "",
+            "| Entry | Python | Ruff | mypy | Strictr |",
+            "|---|---|---|---|---|",
+        ]
+    )
+    if isinstance(entries, list):
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            actual = entry.get("actual_tools", {})
+            if not isinstance(actual, dict):
+                actual = {}
+            lines.append(
+                f"| {entry.get('name', 'unknown')} | {actual.get('python', '')} | "
+                f"{actual.get('ruff', '')} | {actual.get('mypy', '')} | "
+                f"{actual.get('strictr', '')} |"
+            )
+    lines.extend(
+        [
+            "",
             "## Corpus and outcomes",
             "",
             "| Entry | Source | Commit | Paths |",
             "|---|---|---|---|",
         ]
     )
-    entries = result.get("entries", [])
     if isinstance(entries, list):
         for entry in entries:
             if not isinstance(entry, dict):
@@ -808,11 +872,13 @@ def render_report(result: dict[str, Any]) -> str:
             if not isinstance(clean, dict):
                 continue
             tier2 = clean.get("tier2", {})
-            reason = tier2.get("reason", "") if isinstance(tier2, dict) else ""
+            if not isinstance(tier2, dict):
+                tier2 = {}
             mismatches = ", ".join(str(item) for item in clean.get("mismatches", []))
+            tier2_text = f"{tier2.get('status', '')}/{tier2.get('reason', '')}"
             lines.append(
                 f"| {entry.get('name', 'unknown')} | {clean.get('baseline', '')} | "
-                f"{clean.get('strictr_status', '')} | {reason} | "
+                f"{clean.get('strictr_status', '')} | {tier2_text} | "
                 f"{clean.get('false_positive', '')} | {mismatches} |"
             )
     lines.extend(
@@ -820,8 +886,12 @@ def render_report(result: dict[str, Any]) -> str:
             "",
             "## Seeded parity",
             "",
-            "| Entry | Expected | Baseline | Miss | Extra | Sev | Msg | Dup | False pass | Trunc |",
-            "|---|---|---|---:|---:|---:|---:|---:|---|---|",
+            "Tier is the expected failing tier; Base is the baseline failing tier;",
+            "Ms/Ex are missing/extra; FP is a false pass; Emit is the number of",
+            "findings Strictr emitted; Tr is truncated; Tot is total_diagnostics.",
+            "",
+            "| Entry | Tier | Base | Ms | Ex | Sev | Msg | Dup | FP | Raw | Emit | Tr | Tot |",
+            "|---|---|---|---:|---:|---:|---:|---:|---|---:|---:|---|---:|",
         ]
     )
     if isinstance(entries, list):
@@ -839,16 +909,38 @@ def render_report(result: dict[str, Any]) -> str:
                 f"{seeded.get('baseline_tier', '')} | {len(seeded.get('missing', []))} | "
                 f"{len(seeded.get('extra', []))} | {len(seeded.get('severity', []))} | "
                 f"{len(seeded.get('message', []))} | {len(seeded.get('duplicate', []))} | "
-                f"{seeded.get('false_pass', '')} | "
-                f"{truncation.get('emitted_count', '')}/{truncation.get('raw_count', '')} |"
+                f"{seeded.get('false_pass', '')} | {truncation.get('raw_count', '')} | "
+                f"{truncation.get('emitted_count', '')} | "
+                f"{truncation.get('truncated', '')} | "
+                f"{truncation.get('total_diagnostics', '')} |"
             )
+    lines.extend(["", "## Truncation", ""])
+    truncation_lines: list[str] = []
+    if isinstance(entries, list):
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            seeded = entry.get("seeded")
+            if not isinstance(seeded, dict):
+                continue
+            truncation = seeded.get("truncation", {})
+            if isinstance(truncation, dict) and truncation.get("raw_count", 0) > 20:
+                truncation_lines.append(
+                    f"- {entry.get('name', 'unknown')}: raw "
+                    f"{truncation.get('raw_count')}, emitted "
+                    f"{truncation.get('emitted_count')}, truncated "
+                    f"{truncation.get('truncated')}, total_diagnostics "
+                    f"{truncation.get('total_diagnostics')}, mismatches "
+                    f"{len(truncation.get('mismatches', []))}."
+                )
+    lines.extend(truncation_lines or ["- No entry exceeded the 20-diagnostic cap."])
     lines.extend(
         [
             "",
             "## Latency",
             "",
-            "| Entry | Configuration | min (ms) | p50 (ms) | p95 (ms) | max (ms) |",
-            "|---|---|---:|---:|---:|---:|",
+            "| Entry | Configuration | N | min (ms) | p50 (ms) | p95 (ms) | max (ms) |",
+            "|---|---|---:|---:|---:|---:|---:|",
         ]
     )
     if isinstance(entries, list):
@@ -864,18 +956,28 @@ def render_report(result: dict[str, Any]) -> str:
                     continue
                 lines.append(
                     f"| {entry.get('name', 'unknown')} | {configuration} | "
-                    f"{values.get('min', '')} | {values.get('p50', '')} | "
-                    f"{values.get('p95', '')} | {values.get('max', '')} |"
+                    f"{result.get('runs', '')} | {values.get('min', '')} | "
+                    f"{values.get('p50', '')} | {values.get('p95', '')} | "
+                    f"{values.get('max', '')} |"
                 )
     lines.extend(
         [
+            "",
+            "Cold means a fresh project copy per run; project-local caches are cold",
+            "and OS/interpreter caches are warm. Setup and dependency installation are",
+            "excluded. The raw baseline does not probe tool versions per run; Strictr's",
+            "wall clock includes its internal tool probes. The comparison is not a",
+            "like-for-like tool-work comparison and is not a speed claim.",
             "",
             "## Method",
             "",
             "- Each run uses a fresh copy of the pinned source.",
             "- Strictr and the raw baseline run in the same project environment.",
+            "- Tool versions come from each repository's lockfile, requirements file,",
+            "  or pre-commit configuration and are verified before measurement.",
             "- Strictr runs with `--no-tests`; third-party tests are never executed.",
             "- Raw findings and Strictr findings are compared as multisets.",
+            "- False passes and false positives are counted separately from parity.",
             "",
             "## Limitations",
             "",
@@ -889,9 +991,11 @@ def render_report(result: dict[str, Any]) -> str:
             "",
             "## Interpretation",
             "",
-            "These numbers are limited to the measured corpus, platform, and tool",
-            "versions. `docs/product/evaluation.md` targets remain hypotheses, not",
-            "release claims.",
+            "Parity and false-pass results are the primary evidence. Latency is",
+            "gateway overhead, not a speed claim. These numbers are limited to the",
+            "measured corpus, platform, and tool versions.",
+            "`docs/product/evaluation.md` targets remain hypotheses, not release",
+            "claims.",
             "",
         ]
     )

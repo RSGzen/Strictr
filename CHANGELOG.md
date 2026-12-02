@@ -19,6 +19,9 @@ Versioning once a public release exists.
 - Spec `005-evaluation-harness` is implemented, merged, and archived. The manual
   evaluation harness and first parity/cold-latency report are in place; no
   product behavior changed.
+- Spec `006-real-repository-parity` is in progress. `strictr check --no-tests`
+  records Tier 2 as `skipped` with `disabled_by_user`; the default remains the
+  full test suite.
 - Architecture is approved; spec 002 is archived, while
   `docs/architecture/` and `docs/adr/` remain living documents.
 - Product discovery is approved; spec 001 is archived and its durable documents
@@ -42,6 +45,15 @@ Versioning once a public release exists.
   cover missing tools, timeouts, stale corpora, empty or non-UTF-8 manifests, and
   exit-1 parity mismatches. The report shows static and pytest parity separately
   and is refreshed from the final harness code.
+- Repository-mode evaluation harness (`006-real-repository-parity`).
+  `scripts/evaluate_repos.py` runs seven pinned entries on Linux, verifies each
+  repository's own ruff/mypy versions, compares clean and seeded runs, checks
+  false passes and false positives, handles the 20-diagnostic cap, and writes a
+  committed report. The first report in
+  `docs/product/evaluations/006-real-repository-parity.md` records zero parity
+  differences, zero false passes, zero false positives, and correct truncation
+  for a 25-finding seed. Click and Flask are Linux-clean only; the Windows subset
+  is a follow-up.
 - ADR 0008 (tools may import pure core types), ADR 0009 (v0.1 execution
   refinements for pyright, pytest `xunit1`, Tier 0 budget, and timeout scope),
   and ADR 0010 (owner-approved one-time size exception for spec 003).

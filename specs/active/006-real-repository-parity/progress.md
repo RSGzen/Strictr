@@ -1,22 +1,41 @@
 # Progress: Real-repository differential parity
 
-- Phase: 3 Implement & Reconcile (complete; Phase 4 pending)
+- Phase: 4 Integrate & Verify (complete; Phase 5 pending)
 - Spec: 006
 - Branch: feat/006-real-repository-parity
-- Last gate: Phase 3 full local gate passed at `21cbffb`
+- Last gate: Phase 4 full local gate passed; commit pending
 - Frozen tests: `tests/unit/test_static_only.py`,
   `tests/acceptance/test_no_tests.py`, `tests/unit/test_eval_repos.py`,
   `tests/unit/test_eval_repo_failure_modes.py`,
   `tests/acceptance/test_eval_repo_smoke.py`; semantic freeze `6b47887`,
   format-only reformat at `21cbffb` with owner approval
-- Next command (Phase 4, T-7): run the real corpus on Linux/WSL with
-  `uv run python scripts/evaluate_repos.py --runs 10`
-- Spec changes: revision 0.2 records the Phase 1 spike findings: per-repository
-  tool versions, full raw-run clean baseline, test paths allowed under
-  `--no-tests`, and a Linux-first corpus.
-- Open items: approve the `AGENTS.md` current-phase line (boundary file); run the
-  real corpus on Linux; the Windows subset, a mypy plugin case, and a 100k-LOC
-  repository remain later work.
+- Next command (Phase 5): fresh read-only audit, collect-only, and traceability
+- Spec changes: revision 1.0 records the Phase 4 measurement, resolves the
+  corpus/platform questions, and clarifies that the 5-run minimum applies to the
+  final measurement; smoke runs may use 1.
+- Open items: approve the `AGENTS.md` current-phase line (boundary file); archive
+  after merge; the Windows subset, a mypy plugin case, a 100k-LOC repository, and
+  the agent-loop benchmark remain later work.
+
+## Phase 4 verification
+
+- Report: `docs/product/evaluations/006-real-repository-parity.md`.
+- Command: `python scripts/evaluate_repos.py --runs 10` under Linux/WSL.
+- Corpus: seven pinned entries; project environments use Python 3.12.
+- Summary: 7 entries, 0 false passes, 0 false positives, 0 parity differences,
+  0 truncation differences, `ok: true`.
+- Clean runs: all seven entries pass; Tier 2 is `skipped/disabled_by_user`.
+- Seeded runs: all seven fail at the expected tier; missing, extra, severity,
+  message, and duplicate differences are zero.
+- Truncation: `strictr-truncation` reports 25 raw findings, emits 20,
+  `truncated: true`, `total_diagnostics: 25`.
+- Latency: recorded per entry with N=10; Strictr is slower than the raw chain on
+  every entry. The report states the probe asymmetry and does not make a speed
+  claim.
+- Platform: Linux/WSL, harness Python 3.14.4, project environments Python
+  3.12.16.
+- Full gate (to be recorded at the Phase 4 commit): format, lint, mypy, and full
+  tests.
 
 ## Phase 3 verification
 
