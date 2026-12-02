@@ -3,7 +3,7 @@
 - Phase: 4 Integrate & Verify (complete; Phase 5 pending)
 - Spec: 006
 - Branch: feat/006-real-repository-parity
-- Last gate: Phase 4 full local gate passed; commit pending
+- Last gate: Phase 4 full local gate passed at `1ada6dc`
 - Frozen tests: `tests/unit/test_static_only.py`,
   `tests/acceptance/test_no_tests.py`, `tests/unit/test_eval_repos.py`,
   `tests/unit/test_eval_repo_failure_modes.py`,
@@ -34,8 +34,11 @@
   claim.
 - Platform: Linux/WSL, harness Python 3.14.4, project environments Python
   3.12.16.
-- Full gate (to be recorded at the Phase 4 commit): format, lint, mypy, and full
-  tests.
+- Full gate at `1ada6dc`: `ruff format --check` 124 files, `ruff check` clean,
+  `mypy` 32 files clean, `pytest` 481 passed and 8 skipped.
+- The report commit is `1ada6dc`; the measured corpus commit is `90cc0ae`
+  because the report renderer and docs changed after the run without changing
+  the measured harness behavior.
 
 ## Phase 3 verification
 
@@ -149,3 +152,10 @@ Key findings:
   formatted at the Phase 2 freeze. The owner approved a format-only change;
   reformatted them at `21cbffb` with no assertion or behavior change. Full gate
   passed: 123 formatted, ruff clean, mypy clean, 481 passed / 8 skipped.
+- 2026-12-02: Ran the full seven-entry Linux/WSL evaluation with `--runs 10`.
+  All clean runs passed; all seeded runs failed at the expected tier; zero
+  parity, false-pass, false-positive, and truncation differences. The 25-finding
+  seed emitted 20 with explicit truncation metadata. Added
+  `docs/product/evaluations/006-real-repository-parity.md`, updated the
+  evaluation plan and changelog, enhanced the report renderer, and passed the
+  full gate at `1ada6dc`.
