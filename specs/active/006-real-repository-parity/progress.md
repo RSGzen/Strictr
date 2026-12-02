@@ -1,23 +1,24 @@
 # Progress: Real-repository differential parity
 
-- Phase: 4 remediation after the Phase 5 audit (re-audit pending)
+- Phase: 5 Closeout & Audit (final audit READY; PR and CI pending)
 - Spec: 006
 - Branch: feat/006-real-repository-parity
-- Last gate: Phase 4 remediation full local gate passed at `a03b80d`
+- Last gate: final Phase 5 audit READY at `7b15664`; full gate 503 passed,
+  8 skipped, 511 collected, traceability ok
 - Frozen tests: `tests/unit/test_static_only.py`,
   `tests/acceptance/test_no_tests.py`, `tests/unit/test_eval_repos.py`,
   `tests/unit/test_eval_repo_failure_modes.py`,
   `tests/acceptance/test_eval_repo_smoke.py`; semantic freeze `6b47887`,
-  format-only reformat at `21cbffb`; Phase 5 test-freeze addendum at `9165e7a`.
-  The owner approved the addendum and the Poetry seed fixture correction on
-  2026-12-03.
-- Next command: fresh Phase 5 read-only re-audit, then push/PR if ready.
+  format-only reformat at `21cbffb`; Phase 5 test-freeze addendum at `9165e7a`;
+  second-re-audit additions at `a03b80d`. The owner approved the addendum and
+  the Poetry seed fixture correction on 2026-12-03.
+- Next command: push the branch, open the PR, and verify Linux and Windows CI
 - Spec changes: revision 1.1 records the Phase 5 remediation: seed count
   mismatch is exit 2, duplicate multiset equality is fixed, and AC-7
   tier/probe/timeout recording is implemented.
-- Open items: approve the `AGENTS.md` current-phase line (boundary file); rerun
-  and re-audit; archive after merge; the Windows subset, a mypy plugin case, a
-  100k-LOC repository, and the agent-loop benchmark remain later work.
+- Open items: PR/CI; owner approval for the `AGENTS.md` current-phase line;
+  archive after merge; the Windows subset, a mypy plugin case, a 100k-LOC
+  repository, and the agent-loop benchmark remain later work.
 
 ## Phase 5 audit and remediation
 
@@ -60,8 +61,9 @@ Fixed:
   The 006 suite is now 65 passing tests.
 
 The full corpus was rerun at `a03b80d`; the report includes tier latency, probe
-timing, errors, actual sample counts, and the Windows follow-up. Remaining:
-commit the regenerated report and run a final Phase 5 re-audit before push/PR.
+timing, errors, actual sample counts, and the Windows follow-up. The final
+Phase 5 audit returned READY at `7b15664`; the report and docs commit is
+`7b15664`. Remaining: push/PR, Linux and Windows CI, merge, and archive.
 
 ## Phase 4 verification
 
@@ -222,4 +224,7 @@ Key findings:
 - 2026-12-03: Reran the full seven-entry Linux/WSL corpus at `a03b80d`.
   Summary: 7 entries, 0 errors, 0 false passes, 0 false positives, 0 parity and
   0 truncation differences. The report includes tier latency, probe timing,
-  actual sample counts, and the Windows follow-up. Final re-audit pending.
+  actual sample counts, and the Windows follow-up.
+- 2026-12-03: Final read-only Phase 5 audit returned READY with no blockers or
+  majors. Full gate at `7b15664`: 503 passed, 8 skipped, 511 collected,
+  traceability ok. Minor stale progress text corrected before push/PR.

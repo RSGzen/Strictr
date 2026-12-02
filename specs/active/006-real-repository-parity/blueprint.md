@@ -692,6 +692,9 @@ class EnvInfo:
     mypy: str
     strictr: str
     root: Path
+    ruff_version: str
+    python_version: str
+    probe_ms: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -718,7 +721,9 @@ def run_strictr(entry: RepoEntry, source: Path, env: EnvInfo) -> StrictrResult: 
 def run_baseline(entry: RepoEntry, source: Path, env: EnvInfo) -> BaselineResult: ...
 def normalize_ruff(stdout: str, root: Path) -> tuple[Finding, ...]: ...
 def normalize_mypy(stdout: str, root: Path) -> tuple[Finding, ...]: ...
-def normalize_strictr(result: dict[str, Any], tier: str) -> tuple[Finding, ...]: ...
+def normalize_strictr(
+    result: dict[str, Any], tier: str, root: Path | None = None
+) -> tuple[Finding, ...]: ...
 def diff_findings(
     expected: Iterable[Finding], actual: Iterable[Finding]
 ) -> dict[str, list[str]]: ...

@@ -2,7 +2,7 @@
 
 Status: approved (spec `002` archived)
 Owner: Ge Rui Sen
-Last updated: 2026-11-22
+Last updated: 2026-12-03
 Related: [system overview](system-overview.md),
 [ADR 0004](../adr/0004-verification-contract-and-statuses.md)
 
