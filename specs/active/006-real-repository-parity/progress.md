@@ -3,12 +3,12 @@
 - Phase: 3 Implement & Reconcile (complete; Phase 4 pending)
 - Spec: 006
 - Branch: feat/006-real-repository-parity
-- Last gate: Phase 2 tests frozen at `6b47887`; Phase 3 implementation passes the
-  frozen tests
+- Last gate: Phase 3 full local gate passed at `21cbffb`
 - Frozen tests: `tests/unit/test_static_only.py`,
   `tests/acceptance/test_no_tests.py`, `tests/unit/test_eval_repos.py`,
   `tests/unit/test_eval_repo_failure_modes.py`,
-  `tests/acceptance/test_eval_repo_smoke.py` at `6b47887`; unchanged
+  `tests/acceptance/test_eval_repo_smoke.py`; semantic freeze `6b47887`,
+  format-only reformat at `21cbffb` with owner approval
 - Next command (Phase 4, T-7): run the real corpus on Linux/WSL with
   `uv run python scripts/evaluate_repos.py --runs 10`
 - Spec changes: revision 0.2 records the Phase 1 spike findings: per-repository
@@ -28,13 +28,24 @@
   -> 28 passed.
 - All 006 tests: 43 passed.
 - Full suite: 481 passed, 8 skipped.
-- `uv run mypy`: success, 32 source files.
+- `uv run ruff format --check .`: 123 files already formatted.
 - `uv run ruff check .`: all checks passed.
-- Frozen tests were not edited.
+- `uv run mypy`: success, 32 source files.
+- The four frozen test files were reformatted at `21cbffb` with owner
+  approval. The change was format-only: quote style, line wrapping, and
+  redundant parentheses. No assertion, fixture, marker, or behavior changed.
 
-The acceptance smoke uses `--runs 1`. The final Phase 4 report must use at
-least 5 runs; the CLI accepts 1 for smoke runs and records the lower count as a
-limitation.
+Real-entry previews on Windows also passed with `--runs 1`:
+
+- Starlette: git download, lockfile, clean pass, mypy seed, parity zero.
+- HTTPX: requirements install, clean pass, ruff seed, parity zero.
+- Poetry: editable plus dependency groups, clean pass, ruff seed, parity zero.
+- Strictr self and truncation: clean pass; 25 raw findings, 20 emitted,
+  truncation metadata correct.
+
+The acceptance smoke and previews use `--runs 1`. The final Phase 4 report must
+use at least 5 runs; the CLI accepts 1 for smoke runs and records the lower
+count as a limitation.
 
 ## Phase 2 verification
 
@@ -110,4 +121,12 @@ Key findings:
   harness: manifest validation, acquisition, cache, environments, clean and
   seeded execution, normalization, multiset parity, truncation, latency,
   reports, and exit codes. All 43 frozen tests pass; full suite 481 passed,
-  8 skipped; mypy and ruff pass. Frozen tests were not edited.
+  8 skipped; mypy and ruff pass.
+- 2026-12-02: Ran real-entry previews on Windows for Starlette, HTTPX, Poetry,
+  and Strictr self/truncation; all passed with parity zero. Fixed a Poetry seed
+  that produced two findings under its required-import rule, fixed relative
+  raw-tool path normalization, and added the script entry point.
+- 2026-12-02: The format gate found four frozen test files that were not
+  formatted at the Phase 2 freeze. The owner approved a format-only change;
+  reformatted them at `21cbffb` with no assertion or behavior change. Full gate
+  passed: 123 formatted, ruff clean, mypy clean, 481 passed / 8 skipped.
