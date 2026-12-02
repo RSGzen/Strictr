@@ -1,21 +1,58 @@
 # Progress: Real-repository differential parity
 
-- Phase: 4 Integrate & Verify (complete; Phase 5 pending)
+- Phase: 4 remediation after the Phase 5 audit (re-audit pending)
 - Spec: 006
 - Branch: feat/006-real-repository-parity
-- Last gate: Phase 4 full local gate passed at `1ada6dc`
+- Last gate: Phase 4 full local gate passed at `1ada6dc`; remediation gate
+  pending
 - Frozen tests: `tests/unit/test_static_only.py`,
   `tests/acceptance/test_no_tests.py`, `tests/unit/test_eval_repos.py`,
   `tests/unit/test_eval_repo_failure_modes.py`,
   `tests/acceptance/test_eval_repo_smoke.py`; semantic freeze `6b47887`,
-  format-only reformat at `21cbffb` with owner approval
-- Next command (Phase 5): fresh read-only audit, collect-only, and traceability
-- Spec changes: revision 1.0 records the Phase 4 measurement, resolves the
-  corpus/platform questions, and clarifies that the 5-run minimum applies to the
-  final measurement; smoke runs may use 1.
-- Open items: approve the `AGENTS.md` current-phase line (boundary file); archive
-  after merge; the Windows subset, a mypy plugin case, a 100k-LOC repository, and
-  the agent-loop benchmark remain later work.
+  format-only reformat at `21cbffb`; Phase 5 test-freeze addendum pending
+  commit. The owner approved the addendum and the Poetry seed fixture correction
+  on 2026-12-03.
+- Next command: rerun the full Linux/WSL corpus with
+  `python3 scripts/evaluate_repos.py --runs 10`, regenerate the report, then run
+  a fresh Phase 5 audit.
+- Spec changes: revision 1.1 records the Phase 5 remediation: seed count
+  mismatch is exit 2, duplicate multiset equality is fixed, and AC-7
+  tier/probe/timeout recording is implemented.
+- Open items: approve the `AGENTS.md` current-phase line (boundary file); rerun
+  and re-audit; archive after merge; the Windows subset, a mypy plugin case, a
+  100k-LOC repository, and the agent-loop benchmark remain later work.
+
+## Phase 5 audit and remediation
+
+The fresh read-only audit found four blockers and several coverage gaps. The
+owner approved a test-freeze addendum, confirmed the Poetry seed fixture
+correction, chose exit 2 for seed count mismatches, and approved the AC-7
+implementation.
+
+Fixed:
+
+- AC-7 now records Tier 1 durations from the Strictr envelope and baseline
+  commands, separately measures setup version-probe time, and records run
+  timeouts/errors in the report instead of dropping the run.
+- `diff_findings` no longer flags equal duplicate counts as a difference.
+- Seed count mismatches now record a stale-corpus error and exit 2, matching
+  the revised AC-6.
+- Error recording writes a report for setup, corpus, timeout, and run errors;
+  `main` exits 2 when any error is recorded.
+- Added failure-mode tests for clean baseline findings, clean false positives,
+  seeded false passes, wrong seed tiers, count mismatches, timeouts, tier/probe
+  latency, absolute-path report sanitization, dirty local worktrees, offline
+  environment cache misses, and tool-version mismatches.
+- Added AC-1 acceptance coverage for static failure, `--type-checker none`,
+  human-output skip wording, and missing-checker exit 2.
+- Documented `--no-tests` in the contract and README.
+- Expanded report limitations and added seed path, cache status, tier latency,
+  probe timing, and errors to the report.
+- `--offline` now requires a cached environment and skips uv network work.
+- Git entries validate declared paths after acquisition.
+
+Remaining: rerun the full corpus, regenerate the committed report, and run a
+fresh Phase 5 audit before push/PR.
 
 ## Phase 4 verification
 
@@ -159,3 +196,9 @@ Key findings:
   `docs/product/evaluations/006-real-repository-parity.md`, updated the
   evaluation plan and changelog, enhanced the report renderer, and passed the
   full gate at `1ada6dc`.
+- 2026-12-03: Phase 5 audit found AC-7 coverage gaps, equal-duplicate false
+  positives, an AC-6 exit-code conflict, and missing failure-mode tests. The
+  owner approved the test-freeze addendum, the Poetry fixture correction, exit 2
+  for seed count mismatches, and AC-7 tier/probe/timeout implementation.
+  Remediation is implemented; 60 006 tests pass. Full corpus rerun and re-audit
+  pending.

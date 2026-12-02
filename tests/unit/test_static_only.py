@@ -137,3 +137,34 @@ def test_default_still_runs_tests(
     assert (project / "sentinel.txt").exists()
     payload = json.loads(captured.out)
     assert payload["status"] == "fail"
+
+
+@pytest.mark.ac("AC-1")
+def test_no_tests_missing_checker_exit_two(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = CheckResult(
+        tool=ToolInfo(name="strictr", version="0.0.0"),
+        status="partial",
+        scope=Scope(root=".", targets=()),
+        tiers=(
+            TierResult(id="tier0", name="syntax", status="pass"),
+            TierResult(id="tier1-ruff", name="lint", status="pass"),
+            TierResult(
+                id="tier1-types",
+                name="types",
+                status="skipped",
+                skipped_reason="no type checker found",
+            ),
+            TierResult(
+                id="tier2-pytest",
+                name="tests",
+                status="skipped",
+                skipped_reason="disabled_by_user",
+            ),
+        ),
+        timings=Timings(0),
+        environment=Environment(python="3.12", platform="linux", root="."),
+    )
+    monkeypatch.setattr("strictr.cli.run_check", lambda *args, **kwargs: result)
+    assert main(["check", "--no-tests", "."]) == 2

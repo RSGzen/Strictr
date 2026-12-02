@@ -153,6 +153,7 @@ class EnvInfo:
     root: Path
     ruff_version: str
     python_version: str
+    probe_ms: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,72 +246,77 @@ def prepare_env(entry: RepoEntry, source: Path, cache: Path) -> EnvInfo:
     venv = cache / "venvs" / key
     python = _venv_python(venv)
     ruff = _venv_ruff(venv)
-    venv.parent.mkdir(parents=True, exist_ok=True)
-    if not python.is_file():
-        _run_checked([uv, "venv", "--python", "3.12", str(venv)], cwd=source, timeout=600)
-    project_env = os.environ.copy()
-    project_env["UV_PROJECT_ENVIRONMENT"] = str(venv)
-    group_args = _group_args(entry.groups)
-    if entry.install == "lockfile":
+    if _OFFLINE:
+        if not python.is_file() or not ruff.is_file():
+            raise EvaluationError(f"{entry.name}: cached environment missing in offline mode")
+    else:
+        venv.parent.mkdir(parents=True, exist_ok=True)
+        if not python.is_file():
+            _run_checked(
+                [uv, "venv", "--python", "3.12", str(venv)],
+                cwd=source,
+                timeout=600,
+            )
+        project_env = os.environ.copy()
+        project_env["UV_PROJECT_ENVIRONMENT"] = str(venv)
+        group_args = _group_args(entry.groups)
+        if entry.install == "lockfile":
+            _run_checked(
+                [uv, "sync", "--frozen", *group_args],
+                cwd=source,
+                env=project_env,
+                timeout=600,
+            )
+        elif entry.install == "requirements":
+            requirements = entry.requirements or "requirements.txt"
+            _run_checked(
+                [uv, "pip", "install", "--python", str(python), "-r", requirements],
+                cwd=source,
+                timeout=600,
+            )
+        elif entry.install == "editable":
+            _run_checked(
+                [uv, "pip", "install", "--python", str(python), "-e", str(source), *group_args],
+                cwd=source,
+                timeout=600,
+            )
+        elif entry.install != "none":
+            raise EvaluationError(f"{entry.name}: invalid install mode {entry.install}")
         _run_checked(
-            [uv, "sync", "--frozen", *group_args],
-            cwd=source,
-            env=project_env,
+            [uv, "pip", "install", "--python", str(python), "--no-deps", "-e", str(REPO_ROOT)],
+            cwd=REPO_ROOT,
             timeout=600,
         )
-    elif entry.install == "requirements":
-        requirements = entry.requirements or "requirements.txt"
         _run_checked(
-            [uv, "pip", "install", "--python", str(python), "-r", requirements],
-            cwd=source,
+            [
+                uv,
+                "pip",
+                "install",
+                "--python",
+                str(python),
+                f"ruff=={entry.tools['ruff']}",
+                f"mypy=={entry.tools['mypy']}",
+            ],
+            cwd=REPO_ROOT,
             timeout=600,
         )
-    elif entry.install == "editable":
-        _run_checked(
-            [uv, "pip", "install", "--python", str(python), "-e", str(source), *group_args],
-            cwd=source,
-            timeout=600,
-        )
-    elif entry.install != "none":
-        raise EvaluationError(f"{entry.name}: invalid install mode {entry.install}")
-    _run_checked(
-        [uv, "pip", "install", "--python", str(python), "--no-deps", "-e", str(REPO_ROOT)],
-        cwd=REPO_ROOT,
-        timeout=600,
+    python_probe = _run_checked([str(python), "--version"], cwd=source, timeout=60)
+    ruff_probe = _run_checked([str(ruff), "--version"], cwd=source, timeout=60)
+    mypy_probe = _run_checked([str(python), "-m", "mypy", "--version"], cwd=source, timeout=60)
+    strictr_probe = _run_checked(
+        [str(python), "-m", "strictr", "--version"], cwd=source, timeout=60
     )
-    _run_checked(
-        [
-            uv,
-            "pip",
-            "install",
-            "--python",
-            str(python),
-            f"ruff=={entry.tools['ruff']}",
-            f"mypy=={entry.tools['mypy']}",
-        ],
-        cwd=REPO_ROOT,
-        timeout=600,
-    )
-    python_version = _parse_version(
-        _run_checked([str(python), "--version"], cwd=source, timeout=60).stdout,
-        r"Python\s+(\d+\.\d+\.\d+)",
-    )
-    ruff_version = _parse_version(
-        _run_checked([str(ruff), "--version"], cwd=source, timeout=60).stdout,
-        r"(\d+\.\d+\.\d+)",
-    )
-    mypy_version = _parse_version(
-        _run_checked([str(python), "-m", "mypy", "--version"], cwd=source, timeout=60).stdout,
-        r"(\d+\.\d+\.\d+)",
-    )
-    strictr_version = _parse_version(
-        _run_checked([str(python), "-m", "strictr", "--version"], cwd=source, timeout=60).stdout,
-        r"(\d+\.\d+\.\d+)",
-    )
+    python_version = _parse_version(python_probe.stdout, r"Python\s+(\d+\.\d+\.\d+)")
+    ruff_version = _parse_version(ruff_probe.stdout, r"(\d+\.\d+\.\d+)")
+    mypy_version = _parse_version(mypy_probe.stdout, r"(\d+\.\d+\.\d+)")
+    strictr_version = _parse_version(strictr_probe.stdout, r"(\d+\.\d+\.\d+)")
     if ruff_version != entry.tools["ruff"]:
         raise EvaluationError(f"{entry.name}: ruff {ruff_version} != {entry.tools['ruff']}")
     if mypy_version != entry.tools["mypy"]:
         raise EvaluationError(f"{entry.name}: mypy {mypy_version} != {entry.tools['mypy']}")
+    probe_ms = sum(
+        item.duration_ms for item in (python_probe, ruff_probe, mypy_probe, strictr_probe)
+    )
     return EnvInfo(
         python=str(python),
         ruff=str(ruff),
@@ -319,6 +325,7 @@ def prepare_env(entry: RepoEntry, source: Path, cache: Path) -> EnvInfo:
         root=venv,
         ruff_version=ruff_version,
         python_version=python_version,
+        probe_ms=probe_ms,
     )
 
 
@@ -541,7 +548,9 @@ def diff_findings(expected: Iterable[Finding], actual: Iterable[Finding]) -> dic
             message.append(f"{_format_key(identity)} message differs")
     duplicate: list[str] = []
     for key in sorted(set(expected_counts) & set(actual_counts)):
-        if expected_counts[key] > 1 or actual_counts[key] > 1:
+        if expected_counts[key] != actual_counts[key] and (
+            expected_counts[key] > 1 or actual_counts[key] > 1
+        ):
             duplicate.append(
                 f"{_format_key(key)} expected {expected_counts[key]} actual {actual_counts[key]}"
             )
@@ -617,67 +626,91 @@ def evaluate(entries: tuple[RepoEntry, ...], runs: int) -> dict[str, Any]:
     false_positives = 0
     parity_differences = 0
     truncation_differences = 0
+    error_count = 0
     for entry in entries:
-        source = acquire(entry, CACHE_ROOT, _OFFLINE)
-        env = prepare_env(entry, source, CACHE_ROOT)
+        errors: list[str] = []
+        source: Path | None = None
+        env: EnvInfo | None = None
         commit = entry.commit or _git_optional(entry.path, "rev-parse", "HEAD")
         strictr_latencies: list[int] = []
         baseline_latencies: list[int] = []
+        strictr_tiers: dict[str, list[int]] = {}
+        baseline_tiers: dict[str, list[int]] = {}
         clean_status: str | None = None
         clean_exit = 0
         clean_tier2: dict[str, str] = {}
         clean_mismatches: list[str] = []
         clean_false_positive = False
-        for _ in range(runs):
-            with tempfile.TemporaryDirectory(prefix="strictr-eval-") as temp:
-                strictr_copy = Path(temp) / "strictr"
-                baseline_copy = Path(temp) / "baseline"
-                _copy(source, strictr_copy)
-                _copy(source, baseline_copy)
-                strictr = run_strictr(entry, strictr_copy, env)
-                baseline = run_baseline(entry, baseline_copy, env)
-                strictr_latencies.append(strictr.duration_ms)
-                baseline_latencies.append(baseline.duration_ms)
-                if baseline.failing_tier is not None or baseline.findings:
-                    raise EvaluationError(f"{entry.name}: clean baseline has findings")
-                if strictr.status != "pass" or strictr.exit_code != 0:
-                    clean_false_positive = True
-                    clean_mismatches.append(
-                        f"clean run status {strictr.status} exit {strictr.exit_code}"
-                    )
-                for tier_id in ("tier0", "tier1-ruff", "tier1-types"):
-                    tier = strictr.tiers.get(tier_id)
-                    if tier is None:
-                        clean_mismatches.append(f"missing tier {tier_id}")
-                    elif tier.get("status") != "pass" or tier.get("diagnostics"):
-                        clean_mismatches.append(f"{tier_id} is not clean")
-                tier2 = strictr.tiers.get("tier2-pytest")
-                if tier2 is None:
-                    clean_mismatches.append("missing tier2-pytest")
-                else:
-                    clean_tier2 = {
-                        "status": _as_str(tier2.get("status") or "", "tier2 status"),
-                        "reason": _as_str(tier2.get("skipped_reason") or "", "tier2 reason"),
-                    }
-                    if (
-                        clean_tier2["status"] != "skipped"
-                        or clean_tier2["reason"] != "disabled_by_user"
-                    ):
-                        clean_mismatches.append("tier2 was not explicitly skipped")
-                if clean_status is None:
-                    clean_status = strictr.status
-                    clean_exit = strictr.exit_code
-                elif clean_status != strictr.status:
-                    clean_mismatches.append("clean status changed across runs")
+        seeded: dict[str, Any] | None = None
+        try:
+            source = acquire(entry, CACHE_ROOT, _OFFLINE)
+            _validate_entry_paths(entry, source)
+            env = prepare_env(entry, source, CACHE_ROOT)
+            for _ in range(runs):
+                with tempfile.TemporaryDirectory(prefix="strictr-eval-") as temp:
+                    strictr_copy = Path(temp) / "strictr"
+                    baseline_copy = Path(temp) / "baseline"
+                    _copy(source, strictr_copy)
+                    _copy(source, baseline_copy)
+                    strictr = run_strictr(entry, strictr_copy, env)
+                    baseline = run_baseline(entry, baseline_copy, env)
+                    strictr_latencies.append(strictr.duration_ms)
+                    baseline_latencies.append(baseline.duration_ms)
+                    if baseline.failing_tier is not None or baseline.findings:
+                        raise EvaluationError(f"{entry.name}: clean baseline has findings")
+                    if strictr.status != "pass" or strictr.exit_code != 0:
+                        clean_false_positive = True
+                        clean_mismatches.append(
+                            f"clean run status {strictr.status} exit {strictr.exit_code}"
+                        )
+                    for tier_id in ("tier0", "tier1-ruff", "tier1-types"):
+                        tier = strictr.tiers.get(tier_id)
+                        if tier is None:
+                            clean_mismatches.append(f"missing tier {tier_id}")
+                        else:
+                            duration = tier.get("duration_ms")
+                            if isinstance(duration, int) and not isinstance(duration, bool):
+                                strictr_tiers.setdefault(tier_id, []).append(duration)
+                        if tier is not None and (
+                            tier.get("status") != "pass" or tier.get("diagnostics")
+                        ):
+                            clean_mismatches.append(f"{tier_id} is not clean")
+                    tier2 = strictr.tiers.get("tier2-pytest")
+                    if tier2 is None:
+                        clean_mismatches.append("missing tier2-pytest")
+                    else:
+                        clean_tier2 = {
+                            "status": _as_str(tier2.get("status") or "", "tier2 status"),
+                            "reason": _as_str(tier2.get("skipped_reason") or "", "tier2 reason"),
+                        }
+                        if (
+                            clean_tier2["status"] != "skipped"
+                            or clean_tier2["reason"] != "disabled_by_user"
+                        ):
+                            clean_mismatches.append("tier2 was not explicitly skipped")
+                    if len(baseline.commands) >= 2:
+                        baseline_tiers.setdefault("tier1-ruff", []).append(
+                            baseline.commands[0].duration_ms
+                        )
+                        baseline_tiers.setdefault("tier1-types", []).append(
+                            baseline.commands[1].duration_ms
+                        )
+                    if clean_status is None:
+                        clean_status = strictr.status
+                        clean_exit = strictr.exit_code
+                    elif clean_status != strictr.status:
+                        clean_mismatches.append("clean status changed across runs")
+            seeded = _seeded_result(entry, source, env)
+        except EvaluationError as error:
+            errors.append(_safe_error(str(error), source))
         clean: dict[str, Any] = {
-            "strictr_status": clean_status or "unknown",
+            "strictr_status": clean_status or ("error" if errors else "unknown"),
             "strictr_exit": clean_exit,
             "tier2": clean_tier2,
-            "baseline": "pass",
+            "baseline": "error" if errors and clean_status is None else "pass",
             "false_positive": clean_false_positive,
             "mismatches": _unique(clean_mismatches),
         }
-        seeded = _seeded_result(entry, source, env)
         if seeded is not None:
             false_passes += 1 if seeded["false_pass"] else 0
             parity_differences += sum(
@@ -686,6 +719,7 @@ def evaluate(entries: tuple[RepoEntry, ...], runs: int) -> dict[str, Any]:
             truncation_differences += 1 if seeded["truncation"]["mismatches"] else 0
         false_positives += 1 if clean_false_positive else 0
         parity_differences += len(clean["mismatches"])
+        error_count += len(_unique(errors))
         entries_out.append(
             {
                 "name": entry.name,
@@ -699,26 +733,49 @@ def evaluate(entries: tuple[RepoEntry, ...], runs: int) -> dict[str, Any]:
                 "tools": dict(entry.tools),
                 "tools_source": entry.tools_source,
                 "install": entry.install,
-                "actual_tools": {
-                    "ruff": env.ruff_version,
-                    "mypy": env.mypy,
-                    "strictr": env.strictr,
-                    "python": env.python_version,
-                },
+                "seed": entry.seed.path if entry.seed is not None else None,
+                "actual_tools": (
+                    {
+                        "ruff": env.ruff_version,
+                        "mypy": env.mypy,
+                        "strictr": env.strictr,
+                        "python": env.python_version,
+                    }
+                    if env is not None
+                    else {}
+                ),
                 "cache_used": True,
+                "errors": _unique(errors),
                 "clean": clean,
                 "seeded": seeded,
                 "latency_ms": {
-                    "strictr": summarize_latencies(strictr_latencies),
-                    "baseline": summarize_latencies(baseline_latencies),
+                    "strictr": _latency_summary(strictr_latencies),
+                    "baseline": _latency_summary(baseline_latencies),
+                    "strictr_tiers": {
+                        key: _latency_summary(values) for key, values in strictr_tiers.items()
+                    },
+                    "baseline_tiers": {
+                        key: _latency_summary(values) for key, values in baseline_tiers.items()
+                    },
+                    "probe_ms": env.probe_ms if env is not None else 0,
                 },
             }
         )
-    ok = not (false_passes or false_positives or parity_differences or truncation_differences)
+    ok = not (
+        error_count
+        or false_passes
+        or false_positives
+        or parity_differences
+        or truncation_differences
+    )
     limitations = [
         "Initial corpus; claims are limited to these pinned repositories.",
         "Static tiers only; pytest is never executed.",
         "Linux-first corpus; Click and Flask are not Windows-clean.",
+        "Local execution is not a sandbox.",
+        "Python 3.12 project environments; the harness runs under its own Python.",
+        "One seeded fault per entry; seeds are representative, not exhaustive.",
+        "No mypy plugin case or 100k-LOC repository in this corpus.",
         "No mutation corpus, agent loop, or token accounting.",
     ]
     if runs < 5:
@@ -741,6 +798,7 @@ def evaluate(entries: tuple[RepoEntry, ...], runs: int) -> dict[str, Any]:
         "entries": entries_out,
         "summary": {
             "entries": len(entries_out),
+            "errors": error_count,
             "false_passes": false_passes,
             "false_positives": false_positives,
             "parity_differences": parity_differences,
@@ -784,6 +842,7 @@ def render_report(result: dict[str, Any]) -> str:
     if isinstance(summary, dict):
         for key in (
             "entries",
+            "errors",
             "false_passes",
             "false_positives",
             "parity_differences",
@@ -841,8 +900,8 @@ def render_report(result: dict[str, Any]) -> str:
             "",
             "## Corpus and outcomes",
             "",
-            "| Entry | Source | Commit | Paths |",
-            "|---|---|---|---|",
+            "| Entry | Source | Commit | Paths | Seed | Cache |",
+            "|---|---|---|---|---|---|",
         ]
     )
     if isinstance(entries, list):
@@ -850,10 +909,12 @@ def render_report(result: dict[str, Any]) -> str:
             if not isinstance(entry, dict):
                 continue
             source = entry.get("url") or "local"
-            paths = ", ".join(str(path) for path in entry.get("paths", []))
+            paths = ", ".join(_display_path(path) for path in entry.get("paths", []))
+            seed = _display_path(entry.get("seed") or "")
             lines.append(
                 f"| {entry.get('name', 'unknown')} | {source} | "
-                f"{str(entry.get('commit', 'unknown'))[:12]} | {paths} |"
+                f"{str(entry.get('commit', 'unknown'))[:12]} | {paths} | "
+                f"{seed} | {entry.get('cache_used', '')} |"
             )
     lines.extend(
         [
@@ -934,6 +995,18 @@ def render_report(result: dict[str, Any]) -> str:
                     f"{len(truncation.get('mismatches', []))}."
                 )
     lines.extend(truncation_lines or ["- No entry exceeded the 20-diagnostic cap."])
+    lines.extend(["", "## Errors", ""])
+    error_lines: list[str] = []
+    if isinstance(entries, list):
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            errors = entry.get("errors", [])
+            if isinstance(errors, list) and errors:
+                error_lines.append(
+                    f"- {entry.get('name', 'unknown')}: " + "; ".join(str(item) for item in errors)
+                )
+    lines.extend(error_lines or ["- No entry recorded a setup or run error."])
     lines.extend(
         [
             "",
@@ -963,6 +1036,54 @@ def render_report(result: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
+            "## Tier latency",
+            "",
+            "| Entry | Configuration | Tier | min (ms) | p50 (ms) | p95 (ms) | max (ms) |",
+            "|---|---|---|---:|---:|---:|---:|",
+        ]
+    )
+    if isinstance(entries, list):
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            latency = entry.get("latency_ms", {})
+            if not isinstance(latency, dict):
+                continue
+            for configuration, key in (
+                ("strictr", "strictr_tiers"),
+                ("baseline", "baseline_tiers"),
+            ):
+                tiers = latency.get(key, {})
+                if not isinstance(tiers, dict):
+                    continue
+                for tier_name, values in tiers.items():
+                    if not isinstance(values, dict):
+                        continue
+                    lines.append(
+                        f"| {entry.get('name', 'unknown')} | {configuration} | "
+                        f"{tier_name} | {values.get('min', '')} | "
+                        f"{values.get('p50', '')} | {values.get('p95', '')} | "
+                        f"{values.get('max', '')} |"
+                    )
+    lines.extend(
+        [
+            "",
+            "## Probe timing",
+            "",
+            "| Entry | Setup probe (ms) |",
+            "|---|---:|",
+        ]
+    )
+    if isinstance(entries, list):
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            latency = entry.get("latency_ms", {})
+            if isinstance(latency, dict):
+                lines.append(f"| {entry.get('name', 'unknown')} | {latency.get('probe_ms', '')} |")
+    lines.extend(
+        [
+            "",
             "Cold means a fresh project copy per run; project-local caches are cold",
             "and OS/interpreter caches are warm. Setup and dependency installation are",
             "excluded. The raw baseline does not probe tool versions per run; Strictr's",
@@ -978,6 +1099,7 @@ def render_report(result: dict[str, Any]) -> str:
             "- Strictr runs with `--no-tests`; third-party tests are never executed.",
             "- Raw findings and Strictr findings are compared as multisets.",
             "- False passes and false positives are counted separately from parity.",
+            "- Tier durations and setup version-probe time are recorded separately.",
             "",
             "## Limitations",
             "",
@@ -992,8 +1114,9 @@ def render_report(result: dict[str, Any]) -> str:
             "## Interpretation",
             "",
             "Parity and false-pass results are the primary evidence. Latency is",
-            "gateway overhead, not a speed claim. These numbers are limited to the",
-            "measured corpus, platform, and tool versions.",
+            "gateway overhead, not a speed claim. Errors are setup, corpus, or",
+            "timeout failures and exit 2; they are not parity results. These",
+            "numbers are limited to the measured corpus, platform, and tool versions.",
             "`docs/product/evaluation.md` targets remain hypotheses, not release",
             "claims.",
             "",
@@ -1038,7 +1161,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"evaluate_repos: {error}", file=sys.stderr)
         return 2
     summary = result.get("summary", {})
-    return 0 if isinstance(summary, dict) and summary.get("ok") else 1
+    if not isinstance(summary, dict):
+        return 1
+    if summary.get("errors", 0):
+        return 2
+    return 0 if summary.get("ok") else 1
 
 
 def _seeded_result(entry: RepoEntry, source: Path, env: EnvInfo) -> dict[str, Any] | None:
@@ -1284,6 +1411,36 @@ def _relative(path: Path, root: Path) -> str:
         return candidate.resolve().relative_to(root.resolve()).as_posix()
     except ValueError as error:
         raise EvaluationError(f"path outside project root: {path}") from error
+
+
+def _validate_entry_paths(entry: RepoEntry, source: Path) -> None:
+    for declared in entry.paths:
+        if not (source / declared).exists():
+            raise EvaluationError(f"{entry.name}: missing path {declared!r}")
+
+
+def _latency_summary(values: Sequence[int]) -> dict[str, int]:
+    if not values:
+        return {"min": 0, "p50": 0, "p95": 0, "max": 0}
+    return summarize_latencies(values)
+
+
+def _safe_error(message: str, source: Path | None) -> str:
+    prefixes = [str(REPO_ROOT), str(CACHE_ROOT)]
+    if source is not None:
+        prefixes.append(str(source))
+    for prefix in prefixes:
+        message = message.replace(prefix, "<path>")
+    message = re.sub(r"[A-Za-z]:\\[^\s]+", "<path>", message)
+    message = re.sub(r"/(?:mnt|home|tmp)/[^\s]+", "<path>", message)
+    return message[:300]
+
+
+def _display_path(value: Any) -> str:
+    text = str(value)
+    if re.match(r"^[A-Za-z]:[\\/]", text) or text.startswith("/"):
+        return "<absolute>"
+    return text
 
 
 def _identity(finding: Finding) -> FindingKey:

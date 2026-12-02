@@ -496,7 +496,10 @@ schema:
 - The command omits absolute `--corpus` and `--out` values, recording
   `<custom>` instead.
 - Parity keys are formatted as `path:line:column code severity`.
-- `summary.ok` is true only when every mismatch list is empty.
+- `summary.ok` is true only when every mismatch list is empty and
+  `summary.errors` is zero.
+- Each entry also records `seed`, `cache_used`, `errors`, and `latency_ms` with
+  `strictr_tiers`, `baseline_tiers`, and separately measured `probe_ms`.
 
 ## Report
 
@@ -513,16 +516,17 @@ schema:
    mismatches.
 5. Seeded parity: expected tier, baseline tier, missing/extra/severity/message/
    duplicate differences, false passes, truncation.
-6. Latency: entry, configuration, N, min/p50/p95/max, Tier 1 breakdown, probe
-   policy, cold definition.
-7. Method: clean and seeded runs, fresh copies, environment, `--no-tests`,
+6. Errors: setup, corpus, and timeout errors per entry.
+7. Latency: entry, configuration, N, min/p50/p95/max, Tier 1 breakdown, probe
+   timing, cold definition.
+8. Method: clean and seeded runs, fresh copies, environment, `--no-tests`,
    offline measurement, timeout policy.
-8. Limitations: initial corpus; Linux-first; Click/Flask not Windows-clean;
+9. Limitations: initial corpus; Linux-first; Click/Flask not Windows-clean;
    static only; no Tier 2; no mutation, agent loop, or tokens; Python 3.12 bias;
    no plugin or 100k-LOC repo; seed representativeness; no sandbox claim.
-9. Interpretation: what the result does and does not prove; all
-   `docs/product/evaluation.md` targets remain hypotheses; claims are limited to
-   the measured corpus.
+10. Interpretation: what the result does and does not prove; all
+    `docs/product/evaluation.md` targets remain hypotheses; claims are limited
+    to the measured corpus.
 
 Only the Markdown report is committed. `report.json` and caches stay in
 `build/eval/006/`.

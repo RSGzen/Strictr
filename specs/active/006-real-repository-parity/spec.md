@@ -225,13 +225,14 @@ evaluated.
   tier, the harness SHALL sort them in contract order and compare the first 20
   with Strictr's diagnostics as a multiset. It SHALL require the tier's
   `meta.truncated` to be true and `meta.total_diagnostics` to equal the raw
-  count. IF the first 20 differ, `truncated` is false, `total_diagnostics` is
-  missing or different, or the raw count differs from the seed's
-  `expected_total`, THEN it SHALL record a truncation or parity difference and
-  exit 1. WHEN the raw count is 20 or fewer, a `truncated` flag is acceptable
-  only as an explicit message-level cap; a diagnostic-count truncation (an
-  emitted count below `total_diagnostics`) SHALL exit 1. A seed with
-  `expected_total` greater than 20 SHALL exercise the count-cap path.
+  count. IF the first 20 differ, `truncated` is false, or `total_diagnostics` is
+  missing or different, THEN it SHALL record a truncation or parity difference
+  and exit 1. IF the raw count differs from the seed's `expected_total`, THEN it
+  SHALL record a stale-corpus error, write the report, and exit 2. WHEN the raw
+  count is 20 or fewer, a `truncated` flag is acceptable only as an explicit
+  message-level cap; a diagnostic-count truncation (an emitted count below
+  `total_diagnostics`) SHALL exit 1. A seed with `expected_total` greater than
+  20 SHALL exercise the count-cap path.
 
 - **AC-7:** WHEN the harness runs with `--runs N` (default 10; the final
   measurement MUST use at least 5; a smoke run may use 1 and is labeled as a
@@ -330,3 +331,4 @@ evaluated.
 | 2026-12-02 | 0.1 | Initial draft for owner review; includes the `--no-tests` prerequisite and the real-repository parity corpus | Ge Rui Sen |
 | 2026-12-02 | 0.2 | Phase 1 spike results: per-repository tool versions, full-run clean baseline, test paths permitted under `--no-tests`, Linux-first corpus, and the seven-entry list | Ge Rui Sen |
 | 2026-12-02 | 1.0 | Phase 4 report measured the seven-entry corpus; clarified that the 5-run minimum applies to the final measurement and smoke runs may use 1; no AC behavior change | Ge Rui Sen |
+| 2026-12-03 | 1.1 | Phase 5 audit remediation: seed count mismatch is exit 2; duplicate multiset equality fixed; AC-7 tier/probe/timeout recording verified; frozen-test and Poetry fixture addendum approved | Ge Rui Sen |

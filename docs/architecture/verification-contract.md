@@ -125,6 +125,9 @@ Top-level rules:
   `--type-checker none`.
 - Tier 2 (tests) is required when tests exist. No tests is `skipped` and does not
   make the result `partial`. Missing pytest when tests exist is `error`.
+- Tests may be explicitly disabled with `--no-tests`; the tier is recorded as
+  `skipped` with `skipped_reason: "disabled_by_user"` and does not by itself
+  make the result `partial`.
 - A user-disabled check is recorded as `skipped` with
   `skipped_reason: "disabled_by_user"` and is a deliberate reduction of scope.
 

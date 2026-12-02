@@ -304,6 +304,15 @@ def test_diff_findings_reports_duplicates() -> None:
     assert len(result["duplicate"]) == 1
 
 
+@pytest.mark.ac("AC-5")
+def test_diff_findings_equal_duplicates_are_not_differences() -> None:
+    finding = _finding()
+    result = repos.diff_findings([finding, finding], [finding, finding])
+    assert result["duplicate"] == []
+    assert result["missing"] == []
+    assert result["extra"] == []
+
+
 @pytest.mark.ac("AC-6")
 def test_compare_truncation_accepts_capped_findings() -> None:
     expected = [_finding(line=line) for line in range(1, 26)]
@@ -345,10 +354,35 @@ def test_render_report_has_required_sections() -> None:
         "Clean results",
         "Seeded parity",
         "Latency",
+        "Tier latency",
+        "Probe timing",
+        "Errors",
         "Limitations",
         "Interpretation",
     ):
         assert heading in report
+
+
+@pytest.mark.ac("AC-8")
+def test_render_report_hides_absolute_paths() -> None:
+    result = _result(ok=True)
+    result["entries"] = [
+        {
+            "name": "local",
+            "url": None,
+            "commit": "abc1234",
+            "paths": ["C:\\secret\\app.py"],
+            "seed": None,
+            "cache_used": True,
+            "clean": {},
+            "seeded": None,
+            "latency_ms": {},
+            "errors": [],
+        }
+    ]
+    report = repos.render_report(result)
+    assert "C:\\secret" not in report
+    assert "<absolute>" in report
 
 
 @pytest.mark.ac("AC-8")
