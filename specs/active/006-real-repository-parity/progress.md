@@ -1,36 +1,49 @@
 # Progress: Real-repository differential parity
 
-- Phase: 2 Stub & Test
+- Phase: 3 Implement & Reconcile (complete; Phase 4 pending)
 - Spec: 006
 - Branch: feat/006-real-repository-parity
-- Last gate: Phase 1 approved; Phase 2 tests frozen at `6b47887`
+- Last gate: Phase 2 tests frozen at `6b47887`; Phase 3 implementation passes the
+  frozen tests
 - Frozen tests: `tests/unit/test_static_only.py`,
   `tests/acceptance/test_no_tests.py`, `tests/unit/test_eval_repos.py`,
   `tests/unit/test_eval_repo_failure_modes.py`,
-  `tests/acceptance/test_eval_repo_smoke.py` at `6b47887`
-- Next command (Phase 3, T-2): `uv run pytest tests/unit/test_static_only.py
-  tests/acceptance/test_no_tests.py -q`
+  `tests/acceptance/test_eval_repo_smoke.py` at `6b47887`; unchanged
+- Next command (Phase 4, T-7): run the real corpus on Linux/WSL with
+  `uv run python scripts/evaluate_repos.py --runs 10`
 - Spec changes: revision 0.2 records the Phase 1 spike findings: per-repository
   tool versions, full raw-run clean baseline, test paths allowed under
   `--no-tests`, and a Linux-first corpus.
-- Open items: approve the `AGENTS.md` current-phase line (boundary file); the
-  README status line is updated. The Windows subset, a mypy plugin case, and a
-  100k-LOC repository remain later work.
+- Open items: approve the `AGENTS.md` current-phase line (boundary file); run the
+  real corpus on Linux; the Windows subset, a mypy plugin case, and a 100k-LOC
+  repository remain later work.
+
+## Phase 3 verification
+
+- `uv run pytest tests/unit/test_static_only.py tests/acceptance/test_no_tests.py -q`
+  -> 7 passed.
+- `uv run pytest tests/unit/test_eval_repos.py tests/unit/test_eval_repo_failure_modes.py -q`
+  -> 35 passed.
+- `uv run pytest tests/unit/test_eval_repos.py tests/acceptance/test_eval_repo_smoke.py -q`
+  -> 28 passed.
+- All 006 tests: 43 passed.
+- Full suite: 481 passed, 8 skipped.
+- `uv run mypy`: success, 32 source files.
+- `uv run ruff check .`: all checks passed.
+- Frozen tests were not edited.
+
+The acceptance smoke uses `--runs 1`. The final Phase 4 report must use at
+least 5 runs; the CLI accepts 1 for smoke runs and records the lower count as a
+limitation.
 
 ## Phase 2 verification
 
 - `uv run mypy`: success, 32 source files.
 - `uv run ruff check .`: all checks passed.
 - Existing suite excluding 006 tests: 438 passed, 8 skipped.
-- AC-1 target:
-  `uv run pytest tests/unit/test_static_only.py tests/acceptance/test_no_tests.py -q`
-  -> 4 failed for the expected disabled-path reasons, 3 passed (context
-  plumbing and default behavior).
-- AC-2..AC-8 target:
-  `uv run pytest tests/unit/test_eval_repos.py tests/unit/test_eval_repo_failure_modes.py tests/acceptance/test_eval_repo_smoke.py -q`
-  -> 36 failed with `NotImplementedError`, not import errors.
-- AC map: 43 collected 006 tests; AC-1..AC-8 all have tagged tests in
-  `build/ac-tests.json`.
+- Phase 2 target tests failed for the expected disabled-path and
+  `NotImplementedError` reasons before implementation.
+- AC map: 43 collected 006 tests; AC-1..AC-8 all have tagged tests.
 
 ## Phase 1 spike
 
@@ -93,3 +106,8 @@ Key findings:
   frozen tests. Mypy and ruff pass; existing tests pass; the new tests fail for
   the expected disabled-path and `NotImplementedError` reasons. Frozen at
   `6b47887`.
+- 2026-12-02: Phase 3 implemented the `PytestTier` skip and the repository
+  harness: manifest validation, acquisition, cache, environments, clean and
+  seeded execution, normalization, multiset parity, truncation, latency,
+  reports, and exit codes. All 43 frozen tests pass; full suite 481 passed,
+  8 skipped; mypy and ruff pass. Frozen tests were not edited.

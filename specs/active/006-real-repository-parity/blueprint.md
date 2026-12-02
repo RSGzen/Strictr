@@ -590,7 +590,7 @@ the `--no-tests` sentinel test. The real pinned corpus is a manual run, not CI.
   `uv run pytest tests/unit/test_static_only.py tests/acceptance/test_no_tests.py -q`
   (expected: the disabled-path tests fail because pytest still runs, not because
   of an import error); `uv run mypy`; `uv run ruff check .` — AC: AC-1.
-- [ ] T-2 (Phase 3): Implement the `PytestTier` skip and make the frozen tests
+- [x] T-2 (Phase 3): Implement the `PytestTier` skip and make the frozen tests
   pass — verify: same command; `uv run mypy`; `uv run ruff check .` — AC: AC-1.
 - [x] T-3 (Phase 2): Add `scripts/evaluate_repos.py` stubs,
   `tests/fixtures/eval/repos.json`, seeds, and the frozen unit/acceptance tests —
@@ -598,13 +598,13 @@ the `--no-tests` sentinel test. The real pinned corpus is a manual run, not CI.
   `uv run pytest tests/unit/test_eval_repos.py tests/unit/test_eval_repo_failure_modes.py tests/acceptance/test_eval_repo_smoke.py -q`
   (expected: `NotImplementedError`, not import errors); `uv run mypy`;
   `uv run ruff check .` — AC: AC-2..AC-8.
-- [ ] T-4 (Phase 3): Implement manifest validation, acquisition, cache,
+- [x] T-4 (Phase 3): Implement manifest validation, acquisition, cache,
   environment preparation, and preflight — verify:
   `uv run pytest tests/unit/test_eval_repos.py tests/unit/test_eval_repo_failure_modes.py -q`
   — AC: AC-2, AC-3.
-- [ ] T-5 (Phase 3): Implement clean and seeded execution, normalization,
+- [x] T-5 (Phase 3): Implement clean and seeded execution, normalization,
   multiset parity, and truncation — verify: same unit command — AC: AC-4..AC-6.
-- [ ] T-6 (Phase 3/4): Implement latency, result JSON, report rendering, and exit
+- [x] T-6 (Phase 3/4): Implement latency, result JSON, report rendering, and exit
   codes; run the acceptance smoke test — verify:
   `uv run pytest tests/unit/test_eval_repos.py tests/acceptance/test_eval_repo_smoke.py -q`
   — AC: AC-7, AC-8.
