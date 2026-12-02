@@ -1,16 +1,19 @@
 # Progress: Evaluation harness and first parity baseline
 
-- Phase: 5 Closeout & Audit (complete; PR ready for owner review and merge)
+- Phase: 5 Closeout & Audit (complete; final audit findings fixed; PR ready for
+  owner review and merge)
 - Spec: 005
 - Branch: test/005-evaluation-harness
-- Last gate: Phase 2 tests frozen at `caf5326`; second Phase 5 audit passed at
-  `4aea16b`; final minor gaps closed after that audit
+- Last gate: Phase 2 tests frozen at `caf5326`; final audit fixes at `7774a2b`;
+  report refreshed from `7774a2b`
 - Frozen tests: `tests/unit/test_eval_harness.py` and
   `tests/acceptance/test_eval_run.py` at `caf5326`; unchanged since the freeze
 - Next command: owner review and merge. After merge, set the spec to `done`,
   move it to `specs/archive/005-evaluation-harness/`, record the retrospective,
-  and delete the branch.
-- Spec changes: none since revision 1.0
+  update the `README.md` and `AGENTS.md` current-phase lines, and delete the
+  branch.
+- Spec changes: revision 1.1 clarified that the small acceptance tests run in
+  CI; no AC or scope change.
 - Open items: owner merge and post-merge archive/closeout.
 
 ## Phase log
@@ -42,7 +45,14 @@
   latency units, refreshed the 20-run report at `4c944d5`, and updated the
   blueprint, `AGENTS.md`, and the evaluation date.
 - 2026-12-01: The second Phase 5 audit at `4aea16b` reported PR ready with only
-  minor bookkeeping and coverage notes. Closed them: added
-  `test_preflight_rejects_unavailable_tool`, corrected the blueprint's smoke
-  corpus count and module map, and refreshed this file. Final local gate: 428
-  passed / 8 skipped; collect-only 436 tests; the 005 suite is 57 passed.
+  minor bookkeeping and coverage notes. Closed them with
+  `test_preflight_rejects_unavailable_tool` and blueprint corrections.
+- 2026-12-02: The final pre-archive audit found a fail-open empty corpus,
+  non-UTF-8 manifests exiting 1, exit-0 false passes not counted, checks that
+  only covered run 0, and missing pytest parity reporting. Fixed at `7774a2b`:
+  empty, non-UTF-8, and non-slug manifests are rejected; all four tiers are
+  required; every run is classified and parity-checked; exit-0 false passes are
+  counted; stale reports are cleared and writes are atomic; the report has a
+  separate pytest parity section. The 20-run report was refreshed from
+  `7774a2b`. Full gate: 438 passed / 8 skipped; collect-only 446 tests; the 005
+  suite is 67 passed.

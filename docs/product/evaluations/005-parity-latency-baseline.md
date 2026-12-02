@@ -1,7 +1,7 @@
 # Evaluation 005: Parity and cold-latency baseline
 
-- Date: 2026-12-01T09:51:26.949969+00:00
-- Commit: 4c944d5
+- Date: 2026-12-02T02:11:06.232936+00:00
+- Commit: 7774a2b
 - Command: python scripts/evaluate.py --runs 20
 - Runs: 20
 
@@ -31,6 +31,10 @@
 
 - No static parity differences recorded.
 
+## Pytest parity
+
+- No pytest parity differences recorded.
+
 ## False passes, false positives, and mismatches
 
 - False passes: 0
@@ -41,18 +45,18 @@
 
 | Fixture | Configuration | min (ms) | p50 (ms) | p95 (ms) | max (ms) |
 |---|---|---:|---:|---:|---:|
-| clean | strictr | 1916 | 1933 | 1982 | 1983 |
-| clean | baseline | 1159 | 1186 | 1213 | 1218 |
-| eval-small | strictr | 1924 | 2012 | 2035 | 2037 |
-| eval-small | baseline | 1177 | 1216 | 1246 | 1246 |
-| syntax-error | strictr | 178 | 182 | 189 | 189 |
+| clean | strictr | 1855 | 1885 | 1910 | 1914 |
+| clean | baseline | 1131 | 1146 | 1167 | 1175 |
+| eval-small | strictr | 1855 | 1893 | 1937 | 1975 |
+| eval-small | baseline | 1142 | 1159 | 1184 | 1278 |
+| syntax-error | strictr | 179 | 184 | 190 | 199 |
 | syntax-error | baseline | 1 | 1 | 1 | 1 |
-| ruff-error | strictr | 218 | 221 | 248 | 252 |
-| ruff-error | baseline | 24 | 25 | 27 | 33 |
-| type-error | strictr | 1145 | 1158 | 1170 | 1175 |
-| type-error | baseline | 707 | 717 | 731 | 732 |
-| test-failure | strictr | 1937 | 1967 | 2025 | 2027 |
-| test-failure | baseline | 1197 | 1217 | 1234 | 1245 |
+| ruff-error | strictr | 218 | 222 | 228 | 230 |
+| ruff-error | baseline | 23 | 25 | 27 | 27 |
+| type-error | strictr | 1133 | 1152 | 1170 | 1179 |
+| type-error | baseline | 700 | 716 | 728 | 731 |
+| test-failure | strictr | 1859 | 1910 | 1946 | 1981 |
+| test-failure | baseline | 1159 | 1184 | 1221 | 1229 |
 
 ## Method
 

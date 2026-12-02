@@ -142,9 +142,10 @@ Static keys are root-relative POSIX tuples:
 - Strictr: read the matching tier's `diagnostics` from the envelope and use the
   same tuple shape.
 
-The parity diff reports `missing` (identity absent from the raw tool), `extra`
-(identity absent from Strictr), and `severity` (same path/line/column/code but a
-different severity). The identity is the first four fields.
+The parity diff reports `missing` (identity present in the raw tool but absent
+from Strictr), `extra` (identity present in Strictr but absent from the raw
+tool), and `severity` (same path/line/column/code but a different severity). The
+identity is the first four fields.
 
 Pytest failing test IDs are extracted independently from the JUnit XML:
 `path::[class::]name`, using `file`, `classname`, and `name`. A failing
@@ -240,23 +241,31 @@ product contract:
 
 | Failure | Behavior | Test |
 |---|---|---|
-| Missing `ruff`, `mypy`, `pytest`, or Strictr | Exit 2 with stderr message; no report claiming a pass | `test_preflight_rejects_missing_tool`, `test_preflight_rejects_unavailable_tool` |
+| A required tool is missing or unavailable | Exit 2 with stderr message; no report claiming a pass | `test_preflight_rejects_missing_tool`, `test_preflight_rejects_unavailable_tool` |
 | Invalid manifest entry, duplicate name, missing path, or bad expected/compare pair | Exit 2 | `test_load_corpus_rejects_bad_entries`, `test_load_corpus_rejects_duplicate_names` |
+| Empty manifest | Exit 2; no report claiming a pass | `test_load_corpus_rejects_empty_manifest`, `test_eval_empty_corpus_exits_two` |
+| Non-UTF-8 manifest | Exit 2 | `test_load_corpus_rejects_non_utf8_manifest` |
+| Non-slug fixture name | Exit 2 | `test_load_corpus_rejects_non_slug_name` |
 | Fixture does not fail at its declared tier | Exit 2 as a stale corpus | `test_baseline_requires_declared_failure`, `test_eval_stale_corpus_exits_two` |
 | Earlier tier fails unexpectedly | Exit 2 | `test_baseline_rejects_unexpected_earlier_failure` |
 | Strictr emits invalid JSON | Exit 2 | `test_parse_strictr_output_rejects_invalid_json` |
+| Strictr output omits a required tier | Exit 2 | `test_parse_strictr_output_requires_all_tiers` |
 | Strictr or baseline times out | Exit 2 | `test_run_rejects_timeout`, `test_preflight_rejects_timeout` |
 | Strictr passes a fault fixture | False pass recorded; exit 1 | `test_classify_detects_false_pass`, `test_main_returns_one_when_summary_not_ok` |
+| Strictr exits 0 on a fault fixture | False pass recorded; exit 1 | `test_evaluate_counts_zero_exit_as_false_pass` |
+| A later run regresses | Mismatch and false pass recorded; exit 1 | `test_evaluate_detects_later_false_pass` |
 | Strictr fails a clean fixture | False positive recorded; exit 1 | `test_classify_detects_false_positive`, `test_main_returns_one_when_summary_not_ok` |
-| Setup failure is raised | Exit 2 with a stderr message | `test_main_returns_two_on_evaluation_error` |
+| Setup failure is raised | Exit 2 with a stderr message; stale reports cleared | `test_main_returns_two_on_evaluation_error`, `test_eval_stale_corpus_exits_two` |
 | Strictr fails at the wrong tier | Mismatch recorded; exit 1 | `test_classify_detects_wrong_failing_tier` |
 | Status and exit code disagree with the v1 mapping | Mismatch recorded; exit 1 | `test_classify_detects_status_exit_mismatch` |
 | Later tier is not skipped with `earlier_tier_failed` | Mismatch recorded; exit 1 | `test_classify_requires_later_tiers_skipped` |
 | Ruff/mypy key missing or extra | Parity difference recorded; exit 1 | `test_diff_keys_reports_missing_and_extra`, `test_eval_parity_mismatch_exits_one` |
 | Ruff/mypy severity differs | Severity difference recorded; exit 1 | `test_diff_keys_reports_severity_only` |
 | Pytest test ID missing or extra | Parity difference recorded; exit 1 | `test_classify_detects_missing_pytest_test`, `test_classify_detects_extra_pytest_test` |
-| Absolute path or raw message reaches the report | Test fails; renderer only emits relative keys and display commands | `test_render_report_has_required_sections_and_relative_paths` |
-| Nonzero latency run | Recorded as data; does not alter status | `test_summarize_latencies_matches_nearest_rank` |
+| Pytest parity is reported | A dedicated report section lists missing/extra IDs | `test_report_includes_pytest_parity` |
+| No tests collected | Baseline treats pytest exit 5 as a pass | `test_baseline_treats_no_tests_as_pass` |
+| Absolute path or raw message reaches the report | Test fails; renderer only emits relative keys and display commands | `test_render_report_has_required_sections_and_relative_paths`, `test_eval_parity_mismatch_exits_one` |
+| Latency statistics | min/p50/p95/max are recorded | `test_summarize_latencies_matches_nearest_rank` |
 
 ## Security and trust boundaries
 
@@ -280,7 +289,7 @@ product contract:
 | AC-1 | unit, acceptance | `tests/unit/test_eval_harness.py`, `tests/unit/test_eval_failure_modes.py`, `tests/acceptance/test_eval_run.py`, `tests/acceptance/test_eval_mismatch.py` | `uv run pytest tests/unit/test_eval_harness.py tests/unit/test_eval_failure_modes.py tests/acceptance/test_eval_run.py tests/acceptance/test_eval_mismatch.py -q` | pass |
 | AC-2 | unit, acceptance | `tests/unit/test_eval_harness.py`, `tests/unit/test_eval_failure_modes.py`, `tests/acceptance/test_eval_mismatch.py` | same command | pass |
 | AC-3 | unit, acceptance | `tests/unit/test_eval_harness.py`, `tests/acceptance/test_eval_run.py` | same command | pass |
-| AC-4 | unit, acceptance | `tests/unit/test_eval_harness.py`, `tests/acceptance/test_eval_mismatch.py` | same command | pass |
+| AC-4 | unit, acceptance | `tests/unit/test_eval_harness.py`, `tests/unit/test_eval_failure_modes.py`, `tests/acceptance/test_eval_run.py`, `tests/acceptance/test_eval_mismatch.py` | same command | pass |
 | AC-5 | unit | `tests/unit/test_eval_harness.py` | same command | pass |
 | AC-6 | unit, acceptance | `tests/unit/test_eval_harness.py`, `tests/acceptance/test_eval_run.py`, `tests/acceptance/test_eval_mismatch.py` | same command | pass |
 
@@ -289,6 +298,11 @@ exit-1 wiring untested. Phase 4 failure-mode coverage now lives in
 `tests/unit/test_eval_failure_modes.py` and
 `tests/acceptance/test_eval_mismatch.py`; the frozen tests at `caf5326` were not
 edited.
+
+The final pre-archive audit added empty and non-UTF-8 manifest rejection,
+all-tier validation, every-run parity and false-pass checks, stale-report
+clearing, and separate pytest parity reporting, with tests. The frozen tests
+remain unchanged.
 
 The acceptance smoke test writes a three-entry manifest (`clean`, `ruff-error`,
 and `test-failure`) with absolute paths to the repository fixtures, runs the

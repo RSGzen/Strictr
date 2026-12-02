@@ -4,7 +4,7 @@ title: "Evaluation harness and first parity baseline"
 status: approved
 owner: "Ge Rui Sen"
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-02
 branch: "test/005-evaluation-harness"
 ---
 
@@ -49,7 +49,7 @@ decision.
   and no warm, daemon, cache, or concurrency measurement.
 - No CI evaluation job; the full harness is run manually, as
   `docs/repo-setup.md` already requires for benchmark and evaluation jobs. Only
-  the small acceptance smoke test runs in the normal test suite.
+  the small acceptance tests run in the normal test suite.
 - No product fix for a defect the evaluation finds. A parity defect or false
   pass is recorded in the report and becomes a follow-up spec; it is not fixed
   by changing product code in `005`.
@@ -189,3 +189,4 @@ decision.
 |---|---|---|---|
 | 2026-12-01 | 0.1 | Initial draft for the post-`004` evaluation slice | Ge Rui Sen |
 | 2026-12-01 | 1.0 | Phase 1 approved; corpus, output, cold, verdict, and baseline decisions resolved | Ge Rui Sen |
+| 2026-12-02 | 1.1 | Clarified that the small acceptance tests run in CI; no AC or scope change | Ge Rui Sen |
