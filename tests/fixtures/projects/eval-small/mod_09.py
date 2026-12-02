@@ -1,0 +1,2 @@
+def add_09(a: int, b: int) -> int:
+    return a + b

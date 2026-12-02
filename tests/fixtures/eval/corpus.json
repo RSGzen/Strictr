@@ -1,0 +1,38 @@
+[
+  {
+    "name": "clean",
+    "path": "tests/fixtures/projects/clean",
+    "expected": "pass",
+    "compare": "none"
+  },
+  {
+    "name": "eval-small",
+    "path": "tests/fixtures/projects/eval-small",
+    "expected": "pass",
+    "compare": "none"
+  },
+  {
+    "name": "syntax-error",
+    "path": "tests/fixtures/projects/syntax-error",
+    "expected": "tier0",
+    "compare": "none"
+  },
+  {
+    "name": "ruff-error",
+    "path": "tests/fixtures/projects/ruff-error",
+    "expected": "tier1-ruff",
+    "compare": "ruff"
+  },
+  {
+    "name": "type-error",
+    "path": "tests/fixtures/projects/type-error",
+    "expected": "tier1-types",
+    "compare": "mypy"
+  },
+  {
+    "name": "test-failure",
+    "path": "tests/fixtures/projects/test-failure",
+    "expected": "tier2-pytest",
+    "compare": "pytest"
+  }
+]
