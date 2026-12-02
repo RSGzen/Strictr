@@ -731,7 +731,8 @@ def evaluate(entries: tuple[RepoEntry, ...], runs: int) -> dict[str, Any]:
         "command": f"python scripts/evaluate_repos.py --runs {runs}",
         "platform": sys.platform,
         "environment": {
-            "python": platform.python_version(),
+            "python": "3.12",
+            "harness_python": platform.python_version(),
             "platform": sys.platform,
             "machine": platform.machine(),
             "cpu_count": os.cpu_count() or 0,
@@ -768,7 +769,7 @@ def render_report(result: dict[str, Any]) -> str:
     ]
     environment = result.get("environment", {})
     if isinstance(environment, dict):
-        for key in ("python", "platform", "machine", "cpu_count"):
+        for key in ("python", "harness_python", "platform", "machine", "cpu_count"):
             lines.append(f"| {key} | {environment.get(key, 'unknown')} |")
     lines.extend(
         [
@@ -1383,6 +1384,7 @@ def _env_key(entry: RepoEntry, source: Path) -> str:
     material = "|".join(
         [
             entry.name,
+            sys.platform,
             str(source),
             entry.tools["ruff"],
             entry.tools["mypy"],
