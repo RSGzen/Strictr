@@ -1221,8 +1221,9 @@ def _relative_string(value: Any, field: str) -> str:
 
 
 def _relative(path: Path, root: Path) -> str:
+    candidate = path if path.is_absolute() else root / path
     try:
-        return path.resolve().relative_to(root.resolve()).as_posix()
+        return candidate.resolve().relative_to(root.resolve()).as_posix()
     except ValueError as error:
         raise EvaluationError(f"path outside project root: {path}") from error
 
@@ -1469,3 +1470,7 @@ def _positive_int(text: str) -> int:
 
 def _unique(items: Sequence[str]) -> list[str]:
     return list(dict.fromkeys(items))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

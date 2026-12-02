@@ -280,7 +280,9 @@ The initial corpus is fixed by the spike:
 All entries use Python 3.12. Click/Flask are Linux-only because they have
 Windows-only mypy findings in the spike. Seed assignment:
 
-- Strictr self, Click, HTTPX, Poetry: `seeds/ruff_f401.py` (`import os`).
+- Strictr self, Click, HTTPX: `seeds/ruff_f401.py` (`import os`).
+- Poetry: `seeds/ruff_f401_future.py`, which keeps the required
+  `from __future__ import annotations` import and adds one unused import.
 - Flask, Starlette: `seeds/mypy_assignment.py`
   (`value: int = "not an int"`).
 - Strictr truncation: `seeds/ruff_f401_25.py`, 25 unused imports,

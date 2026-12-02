@@ -144,7 +144,7 @@
       "groups": ["test", "typing"],
       "seed": {
         "path": "src/poetry/_eval_fault.py",
-        "content_file": "seeds/ruff_f401.py",
+        "content_file": "seeds/ruff_f401_future.py",
         "expected_tier": "tier1-ruff",
         "compare": "ruff",
         "expected_total": 1

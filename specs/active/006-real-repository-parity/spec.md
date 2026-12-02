@@ -123,10 +123,11 @@ The corpus rejects pytest at 9.2.0 and HEAD (full mypy findings), Typer (Windows
 mypy findings), Black (ruff and blackd mypy findings), and pydantic-settings
 (missing optional provider stubs). These are recorded in `progress.md`.
 
-Seed assignment: Strictr self, Click, HTTPX, and Poetry use the one-finding
-ruff seed; Flask and Starlette use the one-finding mypy seed; Strictr
-truncation uses the 25-finding ruff seed. The clean configuration of every
-entry is also evaluated.
+Seed assignment: Strictr self, Click, and HTTPX use the simple one-finding ruff
+seed; Poetry uses a future-import variant that satisfies its required-import
+rule; Flask and Starlette use the one-finding mypy seed; Strictr truncation uses
+the 25-finding ruff seed. The clean configuration of every entry is also
+evaluated.
 
 ## Scenarios
 
