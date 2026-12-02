@@ -25,6 +25,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.targets,
             type_checker=args.type_checker,
             timeout=args.timeout,
+            run_tests=not args.no_tests,
         )
     except KeyboardInterrupt:
         print("strictr: interrupted", file=sys.stderr)
@@ -59,6 +60,7 @@ def _build_parser() -> argparse.ArgumentParser:
     check.add_argument("targets", nargs="*")
     check.add_argument("--json", action="store_true", dest="json_output")
     check.add_argument("--type-checker", choices=_TYPE_CHECKERS)
+    check.add_argument("--no-tests", action="store_true", dest="no_tests")
     check.add_argument("--timeout", type=_positive_finite_float)
     return parser
 

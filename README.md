@@ -15,8 +15,9 @@ pytest suite. The contract schema, golden fixtures, CLI, and acceptance tests ar
 in place. Spec `004-verification-hardening` is implemented and archived; it adds
 edge-case coverage without changing the v0.1 contract. Spec
 `005-evaluation-harness` is implemented, merged, and archived: the manual
-evaluation harness and first parity/cold-latency report are in place. There is no
-active spec.
+evaluation harness and first parity/cold-latency report are in place. Spec
+`006-real-repository-parity` is in progress: static-only checks and a pinned
+real-repository evaluation corpus.
 
 ## Usage
 

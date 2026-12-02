@@ -104,6 +104,7 @@ class CheckContext:
     files: tuple[Path, ...]
     timeout: float | None = None
     type_checker: TypeCheckerChoice | None = None
+    run_tests: bool = True
 
 
 @dataclass(frozen=True, slots=True)

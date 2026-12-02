@@ -1,18 +1,37 @@
 # Progress: Real-repository differential parity
 
-- Phase: 1 Specify & Plan (spike complete; awaiting Phase 1 approval)
+- Phase: 2 Stub & Test
 - Spec: 006
 - Branch: feat/006-real-repository-parity
-- Last gate: none; draft and Phase 1 spike complete
-- Frozen tests: none
-- Next command: owner approval of `spec.md`, `blueprint.md`, and the seven-entry
-  corpus; then Phase 2 stubs and frozen tests.
-- Spec changes: revision 0.2 records the spike findings: per-repository tool
-  versions, full raw-run clean baseline, test paths allowed under `--no-tests`,
-  and a Linux-first corpus.
-- Open items: approve the seven-entry corpus; approve Linux as the first report
-  platform; defer the Windows subset, a mypy plugin case, and a 100k-LOC
-  repository to later specs.
+- Last gate: Phase 1 approved; Phase 2 tests written and failing for the expected
+  reasons; freeze commit pending
+- Frozen tests: `tests/unit/test_static_only.py`,
+  `tests/acceptance/test_no_tests.py`, `tests/unit/test_eval_repos.py`,
+  `tests/unit/test_eval_repo_failure_modes.py`,
+  `tests/acceptance/test_eval_repo_smoke.py` at the Phase 2 commit
+- Next command (Phase 3, T-2): `uv run pytest tests/unit/test_static_only.py
+  tests/acceptance/test_no_tests.py -q`
+- Spec changes: revision 0.2 records the Phase 1 spike findings: per-repository
+  tool versions, full raw-run clean baseline, test paths allowed under
+  `--no-tests`, and a Linux-first corpus.
+- Open items: approve the `AGENTS.md` current-phase line (boundary file); the
+  README status line is updated. The Windows subset, a mypy plugin case, and a
+  100k-LOC repository remain later work.
+
+## Phase 2 verification
+
+- `uv run mypy`: success, 32 source files.
+- `uv run ruff check .`: all checks passed.
+- Existing suite excluding 006 tests: 438 passed, 8 skipped.
+- AC-1 target:
+  `uv run pytest tests/unit/test_static_only.py tests/acceptance/test_no_tests.py -q`
+  -> 4 failed for the expected disabled-path reasons, 3 passed (context
+  plumbing and default behavior).
+- AC-2..AC-8 target:
+  `uv run pytest tests/unit/test_eval_repos.py tests/unit/test_eval_repo_failure_modes.py tests/acceptance/test_eval_repo_smoke.py -q`
+  -> 36 failed with `NotImplementedError`, not import errors.
+- AC map: 43 collected 006 tests; AC-1..AC-8 all have tagged tests in
+  `build/ac-tests.json`.
 
 ## Phase 1 spike
 
@@ -70,3 +89,7 @@ Key findings:
   recorded the rejected candidates. Updated the spec/blueprint to use
   per-repository tool versions, full raw-run clean baselines, test paths under
   `--no-tests`, and a Linux-first report.
+- 2026-12-02: Phase 1 approved; README status updated. Phase 2 added the
+  `--no-tests` plumbing and stubs, the repository manifest and seeds, and 43
+  frozen tests. Mypy and ruff pass; existing tests pass; the new tests fail for
+  the expected disabled-path and `NotImplementedError` reasons.

@@ -1,0 +1,154 @@
+{
+  "schema_version": "1",
+  "spec": "006",
+  "title": "Real-repository differential parity",
+  "entries": [
+    {
+      "name": "strictr-self",
+      "kind": "local",
+      "path": ".",
+      "license": "MIT",
+      "python": "3.12",
+      "platforms": ["linux", "win32"],
+      "paths": ["src", "scripts"],
+      "type_checker": "mypy",
+      "tools": {"ruff": "0.17.5", "mypy": "2.4.1"},
+      "tools_source": "uv.lock",
+      "install": "lockfile",
+      "seed": {
+        "path": "src/strictr/_eval_fault.py",
+        "content_file": "seeds/ruff_f401.py",
+        "expected_tier": "tier1-ruff",
+        "compare": "ruff",
+        "expected_total": 1
+      }
+    },
+    {
+      "name": "strictr-truncation",
+      "kind": "local",
+      "path": ".",
+      "license": "MIT",
+      "python": "3.12",
+      "platforms": ["linux", "win32"],
+      "paths": ["src", "scripts"],
+      "type_checker": "mypy",
+      "tools": {"ruff": "0.17.5", "mypy": "2.4.1"},
+      "tools_source": "uv.lock",
+      "install": "lockfile",
+      "seed": {
+        "path": "src/strictr/_eval_fault.py",
+        "content_file": "seeds/ruff_f401_25.py",
+        "expected_tier": "tier1-ruff",
+        "compare": "ruff",
+        "expected_total": 25
+      }
+    },
+    {
+      "name": "click",
+      "kind": "git",
+      "url": "https://github.com/pallets/click",
+      "commit": "08b803cf32ceb2ae6a772c62d5da42757a897d44",
+      "license": "BSD-3-Clause",
+      "python": "3.12",
+      "platforms": ["linux"],
+      "paths": ["src", "tests/typing"],
+      "type_checker": "mypy",
+      "tools": {"ruff": "0.15.9", "mypy": "1.20.0"},
+      "tools_source": "uv.lock",
+      "install": "lockfile",
+      "seed": {
+        "path": "src/click/_eval_fault.py",
+        "content_file": "seeds/ruff_f401.py",
+        "expected_tier": "tier1-ruff",
+        "compare": "ruff",
+        "expected_total": 1
+      }
+    },
+    {
+      "name": "flask",
+      "kind": "git",
+      "url": "https://github.com/pallets/flask",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "license": "BSD-3-Clause",
+      "python": "3.12",
+      "platforms": ["linux"],
+      "paths": ["src", "tests/type_check"],
+      "type_checker": "mypy",
+      "tools": {"ruff": "0.16.0", "mypy": "2.3.0"},
+      "tools_source": "uv.lock",
+      "install": "lockfile",
+      "seed": {
+        "path": "src/flask/_eval_type_fault.py",
+        "content_file": "seeds/mypy_assignment.py",
+        "expected_tier": "tier1-types",
+        "compare": "mypy",
+        "expected_total": 1
+      }
+    },
+    {
+      "name": "httpx",
+      "kind": "git",
+      "url": "https://github.com/encode/httpx",
+      "commit": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+      "license": "BSD-3-Clause",
+      "python": "3.12",
+      "platforms": ["linux", "win32"],
+      "paths": ["httpx", "tests"],
+      "type_checker": "mypy",
+      "tools": {"ruff": "0.12.11", "mypy": "1.17.1"},
+      "tools_source": "requirements",
+      "install": "requirements",
+      "requirements": "requirements.txt",
+      "seed": {
+        "path": "httpx/_eval_fault.py",
+        "content_file": "seeds/ruff_f401.py",
+        "expected_tier": "tier1-ruff",
+        "compare": "ruff",
+        "expected_total": 1
+      }
+    },
+    {
+      "name": "starlette",
+      "kind": "git",
+      "url": "https://github.com/encode/starlette",
+      "commit": "3b1f01ec1e1900837158b08651377a41d25e9817",
+      "license": "BSD-3-Clause",
+      "python": "3.12",
+      "platforms": ["linux", "win32"],
+      "paths": ["starlette"],
+      "type_checker": "mypy",
+      "tools": {"ruff": "0.17.2", "mypy": "2.4.0"},
+      "tools_source": "uv.lock",
+      "install": "lockfile",
+      "seed": {
+        "path": "starlette/_eval_type_fault.py",
+        "content_file": "seeds/mypy_assignment.py",
+        "expected_tier": "tier1-types",
+        "compare": "mypy",
+        "expected_total": 1
+      }
+    },
+    {
+      "name": "poetry",
+      "kind": "git",
+      "url": "https://github.com/python-poetry/poetry",
+      "commit": "3cc663a738522c90dc2b50fcadc74e39ada4b73a",
+      "license": "MIT",
+      "python": "3.12",
+      "platforms": ["linux", "win32"],
+      "paths": ["src", "tests"],
+      "type_checker": "mypy",
+      "tools": {"ruff": "0.17.5", "mypy": "2.4.1"},
+      "tools_source": "pre-commit",
+      "install": "editable",
+      "groups": ["test", "typing"],
+      "seed": {
+        "path": "src/poetry/_eval_fault.py",
+        "content_file": "seeds/ruff_f401.py",
+        "expected_tier": "tier1-ruff",
+        "compare": "ruff",
+        "expected_total": 1
+      }
+    }
+  ]
+}

@@ -186,8 +186,9 @@ python scripts/evaluate_repos.py [--corpus PATH] [--out DIR] [--runs N] [--offli
 - Exit `0`: no parity, truncation, false-positive, false-negative, or status
   mismatch.
 - Exit `1`: at least one recorded difference; the report is still written.
-- Exit `2`: setup failure (invalid manifest, acquisition failure, environment
-  failure, tool-version mismatch, stale corpus); no report claims a pass.
+- Exit `2`: setup failure (invalid or empty manifest, acquisition failure,
+  environment failure, tool-version mismatch, stale corpus); no report claims a
+  pass.
 
 ### Manifest
 
@@ -458,6 +459,7 @@ schema:
       "clean": {
         "strictr_status": "pass",
         "strictr_exit": 0,
+        "tier2": {"status": "skipped", "reason": "disabled_by_user"},
         "baseline": "pass",
         "false_positive": false,
         "mismatches": []
@@ -504,7 +506,8 @@ schema:
 3. Corpus: entry, kind, URL/SHA or local commit, license, Python, platforms,
    size class, paths, tool versions and their source, install mode, seed, cache
    status.
-4. Clean results: baseline, Strictr status/exit, false positives, mismatches.
+4. Clean results: baseline, Strictr status/exit, Tier 2 skip, false positives,
+   mismatches.
 5. Seeded parity: expected tier, baseline tier, missing/extra/severity/message/
    duplicate differences, false passes, truncation.
 6. Latency: entry, configuration, N, min/p50/p95/max, Tier 1 breakdown, probe
@@ -526,6 +529,7 @@ Only the Markdown report is committed. `report.json` and caches stay in
 | Failure | Behavior | Test |
 |---|---|---|
 | Invalid manifest, duplicate name, unknown field, mutable ref, missing/unknown license, absolute/`..` path, missing path, unsupported Python, unsupported platform, invalid install mode, invalid seed | Exit 2, actionable message | `test_load_repo_manifest_rejects_*` |
+| Empty corpus | Exit 2; no report claims a pass | `test_main_returns_two_on_empty_corpus` |
 | Fetch, hash, or cache miss under `--offline` | Exit 2; no pass report | `test_acquire_*` |
 | Venv, install, tool version, or type-checker failure | Exit 2 | `test_prepare_env_*` |
 | Tier 2 is not `skipped` with `disabled_by_user` on a clean run | Exit 1 mismatch; no third-party tests | `test_clean_requires_no_tests_skip` |
@@ -581,14 +585,14 @@ the `--no-tests` sentinel test. The real pinned corpus is a manual run, not CI.
 
 ## Tasks
 
-- [ ] T-1 (Phase 2): Add the `--no-tests` CLI and context plumbing (parsed and
+- [x] T-1 (Phase 2): Add the `--no-tests` CLI and context plumbing (parsed and
   stored, not yet honored) and the frozen unit/acceptance tests — verify:
   `uv run pytest tests/unit/test_static_only.py tests/acceptance/test_no_tests.py -q`
   (expected: the disabled-path tests fail because pytest still runs, not because
   of an import error); `uv run mypy`; `uv run ruff check .` — AC: AC-1.
 - [ ] T-2 (Phase 3): Implement the `PytestTier` skip and make the frozen tests
   pass — verify: same command; `uv run mypy`; `uv run ruff check .` — AC: AC-1.
-- [ ] T-3 (Phase 2): Add `scripts/evaluate_repos.py` stubs,
+- [x] T-3 (Phase 2): Add `scripts/evaluate_repos.py` stubs,
   `tests/fixtures/eval/repos.json`, seeds, and the frozen unit/acceptance tests —
   verify:
   `uv run pytest tests/unit/test_eval_repos.py tests/unit/test_eval_repo_failure_modes.py tests/acceptance/test_eval_repo_smoke.py -q`
