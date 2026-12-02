@@ -1,7 +1,7 @@
 # Blueprint: Real-repository differential parity
 
 - Spec: `specs/active/006-real-repository-parity/spec.md`
-- Status: Phase 4 complete; Phase 5 pending
+- Status: Phase 4 remediation; Phase 5 re-audit pending
 - Owner: Ge Rui Sen
 
 ## Approach
@@ -767,9 +767,8 @@ previous commit.
 Resolved at Phase 1 approval:
 
 - [x] Include `--no-tests` in `006` rather than a separate prerequisite spec.
-- [ ] Final corpus list and size: the spike proposes seven entries, five
-      external repositories plus Strictr and a truncation variant; owner
-      approval is the Phase 1 gate.
+- [x] Final corpus list and size: seven entries measured at Phase 4, five
+      external repositories plus Strictr and a truncation variant.
 - [x] Clean policy: a full raw ruff/mypy run must be zero; CI status is not
       enough.
 - [x] Dependency install modes: `lockfile`, `requirements`, `editable`, `none`,
@@ -781,8 +780,8 @@ Resolved at Phase 1 approval:
 - [x] Include Strictr itself as a local entry.
 - [x] Result schema version and output directory: independent `schema_version:
       "1"`, `build/eval/006/`.
-- [ ] First report platform: Linux; the Windows subset is a follow-up. Proposed
-      by the spike; owner approval is the Phase 1 gate.
+- [x] First report platform: Linux measured at Phase 4; the Windows subset is a
+      follow-up and is recorded in the report limitations.
 
 Resolved in this blueprint:
 

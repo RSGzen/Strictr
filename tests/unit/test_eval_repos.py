@@ -105,7 +105,7 @@ def _result(ok: bool) -> dict[str, object]:
             "truncation_differences": 0,
             "ok": ok,
         },
-        "limitations": [],
+        "limitations": ["A Windows subset (HTTPX, Starlette, Poetry, Strictr) is a follow-up."],
     }
 
 
@@ -214,6 +214,28 @@ def test_normalize_ruff(tmp_path: Path) -> None:
             message="`os` imported but unused",
         ),
     )
+
+
+@pytest.mark.ac("AC-5")
+def test_normalize_ruff_replaces_root_in_message(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    file = root / "app.py"
+    file.write_text("import os\n", encoding="utf-8")
+    message = f"{root} contains an unused import"
+    stdout = json.dumps(
+        [
+            {
+                "filename": str(file),
+                "location": {"row": 1, "column": 1},
+                "code": "F401",
+                "message": message,
+            }
+        ]
+    )
+    findings = repos.normalize_ruff(stdout, root)
+    assert "<root>" in findings[0].message
+    assert str(root) not in findings[0].message
 
 
 @pytest.mark.ac("AC-5")
@@ -361,6 +383,7 @@ def test_render_report_has_required_sections() -> None:
         "Interpretation",
     ):
         assert heading in report
+    assert "Windows subset" in report
 
 
 @pytest.mark.ac("AC-8")

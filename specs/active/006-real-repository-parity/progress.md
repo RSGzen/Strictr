@@ -47,10 +47,22 @@ Fixed:
   probe timing, and errors to the report.
 - `--offline` now requires a cached environment and skips uv network work.
 - Git entries validate declared paths after acquisition.
+- A second re-audit found two remaining AC gaps; both are now fixed:
+  - The seeded comparison uses the contract-sorted first 20, and
+    `compare_truncation` counts first-20 parity differences in its mismatches.
+  - The report states that a Windows subset is a follow-up.
+- Additional hardening: acquisition copy/extraction failures become
+  `EvaluationError`; raw messages normalize the source root to `<root>`;
+  latency tables report actual sample counts; setup errors no longer include raw
+  stderr; stale spec/blueprint status text is corrected.
+- Added tests for shuffled 25-finding truncation, Windows follow-up report
+  content, root-path message normalization, copy failure, and bad archive.
+  The 006 suite is now 65 passing tests.
 
-The full corpus was rerun at `9165e7a`; the report now includes tier latency,
-probe timing, and the errors section. Remaining: commit the regenerated report
-and run a fresh Phase 5 audit before push/PR.
+The full corpus was rerun at `9165e7a`; the report includes tier latency, probe
+timing, and errors, but it must be regenerated again after the second-re-audit
+fixes. Remaining: rerun, regenerate the report, and run a fresh Phase 5
+re-audit before push/PR.
 
 ## Phase 4 verification
 
@@ -202,3 +214,10 @@ Key findings:
   7 entries, 0 errors, 0 false passes, 0 false positives, 0 parity and 0
   truncation differences. The report now records Tier 0/1 durations, setup probe
   time, seed paths, cache status, errors, and expanded limitations.
+- 2026-12-03: A second read-only re-audit found the seeded comparison still
+  used raw-order findings for the first 20, and the report still omitted the
+  Windows-follow-up sentence. Fixed both, wrapped copy/archive failures as
+  `EvaluationError`, normalized root paths inside messages, exposed actual
+  latency sample counts, removed raw stderr from setup errors, and corrected
+  stale status text. 65 006 tests pass; full corpus rerun and final re-audit
+  pending.

@@ -225,8 +225,11 @@ def acquire(entry: RepoEntry, cache: Path, offline: bool) -> Path:
     archive = _download(entry)
     with tempfile.TemporaryDirectory(prefix="strictr-source-") as temp:
         root = Path(temp)
-        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as bundle:
-            bundle.extractall(root, filter="data")
+        try:
+            with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as bundle:
+                bundle.extractall(root, filter="data")
+        except (OSError, tarfile.TarError) as error:
+            raise EvaluationError(f"{entry.name}: cannot extract archive: {error}") from error
         children = [child for child in root.iterdir() if child.is_dir()]
         source = children[0] if len(children) == 1 else root
         _copy(source, target)
@@ -449,7 +452,9 @@ def normalize_ruff(stdout: str, root: Path) -> tuple[Finding, ...]:
                 column=_as_int(location.get("column"), "ruff column"),
                 code=_as_str(data.get("code") or "ruff-error", "ruff code"),
                 severity="error",
-                message=_as_str(data.get("message") or "", "ruff message"),
+                message=_normalize_message(
+                    _as_str(data.get("message") or "", "ruff message"), root
+                ),
             )
         )
     return tuple(findings)
@@ -474,13 +479,17 @@ def normalize_mypy(stdout: str, root: Path) -> tuple[Finding, ...]:
                 column=_as_int(data.get("column"), "mypy column"),
                 code=_as_str(data.get("code") or "mypy-error", "mypy code"),
                 severity=_as_str(data.get("severity") or "error", "mypy severity"),
-                message=_as_str(data.get("message") or "", "mypy message"),
+                message=_normalize_message(
+                    _as_str(data.get("message") or "", "mypy message"), root
+                ),
             )
         )
     return tuple(findings)
 
 
-def normalize_strictr(result: dict[str, Any], tier: str) -> tuple[Finding, ...]:
+def normalize_strictr(
+    result: dict[str, Any], tier: str, root: Path | None = None
+) -> tuple[Finding, ...]:
     """Normalize one Strictr tier's diagnostics to findings."""
     raw_tiers: Any = result.get("tiers")
     tier_data: dict[str, Any] | None = None
@@ -506,7 +515,9 @@ def normalize_strictr(result: dict[str, Any], tier: str) -> tuple[Finding, ...]:
                 column=_as_int(data.get("column"), "diagnostic column"),
                 code=_as_str(data.get("code") or "strictr-error", "diagnostic code"),
                 severity=_as_str(data.get("severity") or "error", "diagnostic severity"),
-                message=_as_str(data.get("message") or "", "diagnostic message"),
+                message=_normalize_message(
+                    _as_str(data.get("message") or "", "diagnostic message"), root
+                ),
             )
         )
     return tuple(findings)
@@ -563,20 +574,23 @@ def diff_findings(expected: Iterable[Finding], actual: Iterable[Finding]) -> dic
     }
 
 
+def _sorted_limited(findings: Sequence[Finding]) -> list[Finding]:
+    ordered = sorted(
+        findings,
+        key=lambda item: (item.path, item.line, item.column, item.code, item.message),
+    )
+    return ordered[:20] if len(ordered) > 20 else ordered
+
+
 def compare_truncation(
     expected: Sequence[Finding],
     actual: Sequence[Finding],
     meta: dict[str, Any],
 ) -> dict[str, Any]:
     """Compare a tier's findings against the 20-diagnostic cap."""
-    ordered = sorted(
-        expected,
-        key=lambda item: (item.path, item.line, item.column, item.code, item.message),
-    )
-    raw_count = len(ordered)
+    raw_count = len(expected)
     emitted_count = len(actual)
-    limited = ordered[:20] if raw_count > 20 else ordered
-    parity = diff_findings(limited, actual)
+    parity = diff_findings(_sorted_limited(expected), actual)
     truncated = bool(meta.get("truncated", False))
     total_raw = meta.get("total_diagnostics")
     total = total_raw if isinstance(total_raw, int) and not isinstance(total_raw, bool) else None
@@ -588,6 +602,8 @@ def compare_truncation(
             mismatches.append(f"total_diagnostics {total} != {raw_count}")
         if emitted_count != 20:
             mismatches.append(f"emitted {emitted_count} findings, expected 20")
+        if any(parity[key] for key in ("missing", "extra", "severity", "message", "duplicate")):
+            mismatches.append("first-20 parity differs")
     elif total is not None and total > emitted_count:
         mismatches.append(f"diagnostic-count truncation {emitted_count} of {total}")
     return {
@@ -751,6 +767,8 @@ def evaluate(entries: tuple[RepoEntry, ...], runs: int) -> dict[str, Any]:
                 "latency_ms": {
                     "strictr": _latency_summary(strictr_latencies),
                     "baseline": _latency_summary(baseline_latencies),
+                    "strictr_n": len(strictr_latencies),
+                    "baseline_n": len(baseline_latencies),
                     "strictr_tiers": {
                         key: _latency_summary(values) for key, values in strictr_tiers.items()
                     },
@@ -772,6 +790,7 @@ def evaluate(entries: tuple[RepoEntry, ...], runs: int) -> dict[str, Any]:
         "Initial corpus; claims are limited to these pinned repositories.",
         "Static tiers only; pytest is never executed.",
         "Linux-first corpus; Click and Flask are not Windows-clean.",
+        "A Windows subset (HTTPX, Starlette, Poetry, Strictr) is a follow-up.",
         "Local execution is not a sandbox.",
         "Python 3.12 project environments; the harness runs under its own Python.",
         "One seeded fault per entry; seeds are representative, not exhaustive.",
@@ -1027,9 +1046,10 @@ def render_report(result: dict[str, Any]) -> str:
                 values = latency.get(configuration, {})
                 if not isinstance(values, dict):
                     continue
+                sample_count = latency.get(f"{configuration}_n", result.get("runs", ""))
                 lines.append(
                     f"| {entry.get('name', 'unknown')} | {configuration} | "
-                    f"{result.get('runs', '')} | {values.get('min', '')} | "
+                    f"{sample_count} | {values.get('min', '')} | "
                     f"{values.get('p50', '')} | {values.get('p95', '')} | "
                     f"{values.get('max', '')} |"
                 )
@@ -1192,8 +1212,8 @@ def _seeded_result(entry: RepoEntry, source: Path, env: EnvInfo) -> dict[str, An
         )
     false_pass = strictr.status == "pass" or strictr.exit_code == 0
     tier = strictr.tiers.get(seed.expected_tier)
-    findings = normalize_strictr(strictr.tiers, seed.expected_tier) if tier else ()
-    expected = baseline.findings[:20] if len(baseline.findings) > 20 else baseline.findings
+    findings = normalize_strictr(strictr.tiers, seed.expected_tier, source) if tier else ()
+    expected = _sorted_limited(baseline.findings)
     parity = diff_findings(expected, findings)
     meta = tier.get("meta", {}) if tier else {}
     truncation = compare_truncation(
@@ -1413,6 +1433,12 @@ def _relative(path: Path, root: Path) -> str:
         raise EvaluationError(f"path outside project root: {path}") from error
 
 
+def _normalize_message(message: str, root: Path | None) -> str:
+    if root is None:
+        return message
+    return message.replace(str(root), "<root>")
+
+
 def _validate_entry_paths(entry: RepoEntry, source: Path) -> None:
     for declared in entry.paths:
         if not (source / declared).exists():
@@ -1512,7 +1538,10 @@ def _iter_py_files(source: Path, paths: tuple[str, ...]) -> Iterator[Path]:
 
 
 def _copy(source: Path, destination: Path) -> None:
-    shutil.copytree(source, destination, ignore=_IGNORE)
+    try:
+        shutil.copytree(source, destination, ignore=_IGNORE)
+    except (OSError, shutil.Error) as error:
+        raise EvaluationError(f"copy failed: {error}") from error
 
 
 def _git(path: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -1587,9 +1616,7 @@ def _run_checked(
 ) -> CommandResult:
     result = _run_timed(command, cwd=cwd, env=env, timeout=timeout)
     if result.returncode != 0:
-        raise EvaluationError(
-            f"command failed ({result.returncode}): {' '.join(command[:4])}: {result.stderr[-300:]}"
-        )
+        raise EvaluationError(f"command failed ({result.returncode}): {' '.join(command[:4])}")
     return result
 
 

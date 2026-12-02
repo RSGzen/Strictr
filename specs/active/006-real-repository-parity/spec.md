@@ -4,7 +4,7 @@ title: "Real-repository differential parity"
 status: in-progress
 owner: "Ge Rui Sen"
 created: 2026-12-02
-updated: 2026-12-02
+updated: 2026-12-03
 branch: "feat/006-real-repository-parity"
 ---
 

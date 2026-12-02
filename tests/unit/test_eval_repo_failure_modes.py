@@ -390,6 +390,8 @@ def test_evaluate_records_tier_and_probe_latency(
     latency = result["entries"][0]["latency_ms"]
     assert latency["strictr_tiers"]["tier1-ruff"]["p50"] == 2
     assert latency["baseline_tiers"]["tier1-ruff"]["p50"] == 2
+    assert latency["strictr_n"] == 1
+    assert latency["baseline_n"] == 1
     assert latency["probe_ms"] == 7
 
 
@@ -465,3 +467,100 @@ def test_prepare_env_rejects_tool_version_mismatch(
     monkeypatch.setattr(repos, "_run_checked", fake_run)
     with pytest.raises(repos.EvaluationError):
         repos.prepare_env(entry, source, tmp_path / "cache")
+
+
+@pytest.mark.ac("AC-6")
+def test_compare_truncation_detects_sorted_first_20_mismatch() -> None:
+    expected = [_fault_at(line) for line in range(25, 0, -1)]
+    actual = [_fault_at(line) for line in range(6, 26)]
+    result = repos.compare_truncation(
+        expected, actual, {"truncated": True, "total_diagnostics": 25}
+    )
+    assert result["mismatches"]
+
+
+@pytest.mark.ac("AC-6")
+def test_seeded_truncation_uses_sorted_first_20(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _source(tmp_path)
+    seed = repos.Seed(
+        path="src/demo/_eval_fault.py",
+        content_file="seeds/ruff_f401_25.py",
+        content="import os\n",
+        expected_tier="tier1-ruff",
+        compare="ruff",
+        expected_total=25,
+    )
+    entry = _entry(path=source, seed=seed)
+    findings = tuple(_fault_at(line) for line in range(25, 0, -1))
+    diagnostics = [
+        {
+            "path": item.path,
+            "line": item.line,
+            "column": item.column,
+            "code": item.code,
+            "severity": item.severity,
+            "message": item.message,
+        }
+        for item in sorted(findings, key=lambda item: item.line)[:20]
+    ]
+
+    def baseline(entry: object, source: Path, env: object) -> object:
+        return repos.BaselineResult("tier1-ruff", findings, (), 1)
+
+    def strictr(entry: object, source: Path, env: object) -> object:
+        return repos.StrictrResult(
+            "fail",
+            1,
+            {
+                "tier1-ruff": {
+                    "id": "tier1-ruff",
+                    "status": "fail",
+                    "diagnostics": diagnostics,
+                    "meta": {"truncated": True, "total_diagnostics": 25},
+                }
+            },
+            1,
+        )
+
+    _patch_eval(monkeypatch, source, strictr, baseline)
+    seeded = repos._seeded_result(entry, source, _env_info())
+    assert seeded["missing"] == []
+    assert seeded["extra"] == []
+    assert seeded["truncation"]["mismatches"] == []
+
+
+@pytest.mark.ac("AC-3")
+def test_copy_failure_is_evaluation_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(*args: object, **kwargs: object) -> None:
+        raise OSError("copy failed")
+
+    monkeypatch.setattr(repos.shutil, "copytree", fail)
+    with pytest.raises(repos.EvaluationError):
+        repos._copy(tmp_path, tmp_path / "dest")
+
+
+@pytest.mark.ac("AC-2")
+def test_acquire_bad_archive_is_evaluation_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = _entry(
+        kind="git",
+        url="https://github.com/example/repo",
+        commit="a" * 40,
+    )
+    monkeypatch.setattr(repos, "_download", lambda entry: b"not a tarball")
+    with pytest.raises(repos.EvaluationError):
+        repos.acquire(entry, tmp_path / "cache", offline=False)
+
+
+def _fault_at(line: int) -> object:
+    return repos.Finding(
+        path="src/demo/f.py",
+        line=line,
+        column=1,
+        code="F401",
+        severity="error",
+        message="unused",
+    )
