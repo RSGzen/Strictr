@@ -3,18 +3,15 @@
 - Phase: 4 remediation after the Phase 5 audit (re-audit pending)
 - Spec: 006
 - Branch: feat/006-real-repository-parity
-- Last gate: Phase 4 full local gate passed at `1ada6dc`; remediation gate
-  pending
+- Last gate: Phase 4 remediation full local gate passed at `9165e7a`
 - Frozen tests: `tests/unit/test_static_only.py`,
   `tests/acceptance/test_no_tests.py`, `tests/unit/test_eval_repos.py`,
   `tests/unit/test_eval_repo_failure_modes.py`,
   `tests/acceptance/test_eval_repo_smoke.py`; semantic freeze `6b47887`,
-  format-only reformat at `21cbffb`; Phase 5 test-freeze addendum pending
-  commit. The owner approved the addendum and the Poetry seed fixture correction
-  on 2026-12-03.
-- Next command: rerun the full Linux/WSL corpus with
-  `python3 scripts/evaluate_repos.py --runs 10`, regenerate the report, then run
-  a fresh Phase 5 audit.
+  format-only reformat at `21cbffb`; Phase 5 test-freeze addendum at `9165e7a`.
+  The owner approved the addendum and the Poetry seed fixture correction on
+  2026-12-03.
+- Next command: fresh Phase 5 read-only re-audit, then push/PR if ready.
 - Spec changes: revision 1.1 records the Phase 5 remediation: seed count
   mismatch is exit 2, duplicate multiset equality is fixed, and AC-7
   tier/probe/timeout recording is implemented.
@@ -51,31 +48,31 @@ Fixed:
 - `--offline` now requires a cached environment and skips uv network work.
 - Git entries validate declared paths after acquisition.
 
-Remaining: rerun the full corpus, regenerate the committed report, and run a
-fresh Phase 5 audit before push/PR.
+The full corpus was rerun at `9165e7a`; the report now includes tier latency,
+probe timing, and the errors section. Remaining: commit the regenerated report
+and run a fresh Phase 5 audit before push/PR.
 
 ## Phase 4 verification
 
 - Report: `docs/product/evaluations/006-real-repository-parity.md`.
 - Command: `python scripts/evaluate_repos.py --runs 10` under Linux/WSL.
 - Corpus: seven pinned entries; project environments use Python 3.12.
-- Summary: 7 entries, 0 false passes, 0 false positives, 0 parity differences,
-  0 truncation differences, `ok: true`.
+- Summary: 7 entries, 0 errors, 0 false passes, 0 false positives, 0 parity
+  differences, 0 truncation differences, `ok: true`.
 - Clean runs: all seven entries pass; Tier 2 is `skipped/disabled_by_user`.
 - Seeded runs: all seven fail at the expected tier; missing, extra, severity,
   message, and duplicate differences are zero.
 - Truncation: `strictr-truncation` reports 25 raw findings, emits 20,
   `truncated: true`, `total_diagnostics: 25`.
-- Latency: recorded per entry with N=10; Strictr is slower than the raw chain on
-  every entry. The report states the probe asymmetry and does not make a speed
-  claim.
+- Latency: recorded per entry with N=10, including Tier 0/1 durations and setup
+  probe time. Strictr is slower than the raw chain on every entry. The report
+  states the probe asymmetry and does not make a speed claim.
 - Platform: Linux/WSL, harness Python 3.14.4, project environments Python
   3.12.16.
-- Full gate at `1ada6dc`: `ruff format --check` 124 files, `ruff check` clean,
-  `mypy` 32 files clean, `pytest` 481 passed and 8 skipped.
-- The report commit is `1ada6dc`; the measured corpus commit is `90cc0ae`
-  because the report renderer and docs changed after the run without changing
-  the measured harness behavior.
+- Full gate at `9165e7a`: `ruff format --check` 124 files, `ruff check` clean,
+  `mypy` 32 files clean, `pytest` 498 passed and 8 skipped.
+- The report is generated from measured commit `9165e7a`; the docs/report commit
+  follows after regeneration.
 
 ## Phase 3 verification
 
@@ -200,5 +197,8 @@ Key findings:
   positives, an AC-6 exit-code conflict, and missing failure-mode tests. The
   owner approved the test-freeze addendum, the Poetry fixture correction, exit 2
   for seed count mismatches, and AC-7 tier/probe/timeout implementation.
-  Remediation is implemented; 60 006 tests pass. Full corpus rerun and re-audit
-  pending.
+  Remediation is implemented; 60 006 tests pass and the full suite passes 498.
+- 2026-12-03: Reran the full seven-entry Linux/WSL corpus at `9165e7a`. Summary:
+  7 entries, 0 errors, 0 false passes, 0 false positives, 0 parity and 0
+  truncation differences. The report now records Tier 0/1 durations, setup probe
+  time, seed paths, cache status, errors, and expanded limitations.
