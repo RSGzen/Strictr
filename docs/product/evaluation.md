@@ -259,7 +259,7 @@ Every evaluation report should include:
 
 The first fixture-level measurement is in
 [evaluations/005-parity-latency-baseline.md](evaluations/005-parity-latency-baseline.md)
-(spec `005`). It covers six committed fixtures, reports zero parity differences
+(spec `005`, archived). It covers six committed fixtures, reports zero parity differences
 and zero false passes or positives, and records cold latency on Windows. It
 covers syntax, lint, type, and test failures only. Mutation, real-repository,
 medium/large, agent-loop, and token measurements have not been run. All targets

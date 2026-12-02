@@ -1,7 +1,7 @@
 ---
 id: "005"
 title: "Evaluation harness and first parity baseline"
-status: approved
+status: done
 owner: "Ge Rui Sen"
 created: 2026-12-01
 updated: 2026-12-02
@@ -190,3 +190,4 @@ decision.
 | 2026-12-01 | 0.1 | Initial draft for the post-`004` evaluation slice | Ge Rui Sen |
 | 2026-12-01 | 1.0 | Phase 1 approved; corpus, output, cold, verdict, and baseline decisions resolved | Ge Rui Sen |
 | 2026-12-02 | 1.1 | Clarified that the small acceptance tests run in CI; no AC or scope change | Ge Rui Sen |
+| 2026-12-02 | 1.2 | Archived after PR #16 merged at `54e9946`; recorded the final audit and report | Ge Rui Sen |
