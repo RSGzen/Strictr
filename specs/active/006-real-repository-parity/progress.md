@@ -3,7 +3,7 @@
 - Phase: 4 remediation after the Phase 5 audit (re-audit pending)
 - Spec: 006
 - Branch: feat/006-real-repository-parity
-- Last gate: Phase 4 remediation full local gate passed at `9165e7a`
+- Last gate: Phase 4 remediation full local gate passed at `a03b80d`
 - Frozen tests: `tests/unit/test_static_only.py`,
   `tests/acceptance/test_no_tests.py`, `tests/unit/test_eval_repos.py`,
   `tests/unit/test_eval_repo_failure_modes.py`,
@@ -59,10 +59,9 @@ Fixed:
   content, root-path message normalization, copy failure, and bad archive.
   The 006 suite is now 65 passing tests.
 
-The full corpus was rerun at `9165e7a`; the report includes tier latency, probe
-timing, and errors, but it must be regenerated again after the second-re-audit
-fixes. Remaining: rerun, regenerate the report, and run a fresh Phase 5
-re-audit before push/PR.
+The full corpus was rerun at `a03b80d`; the report includes tier latency, probe
+timing, errors, actual sample counts, and the Windows follow-up. Remaining:
+commit the regenerated report and run a final Phase 5 re-audit before push/PR.
 
 ## Phase 4 verification
 
@@ -81,9 +80,9 @@ re-audit before push/PR.
   states the probe asymmetry and does not make a speed claim.
 - Platform: Linux/WSL, harness Python 3.14.4, project environments Python
   3.12.16.
-- Full gate at `9165e7a`: `ruff format --check` 124 files, `ruff check` clean,
-  `mypy` 32 files clean, `pytest` 498 passed and 8 skipped.
-- The report is generated from measured commit `9165e7a`; the docs/report commit
+- Full gate at `a03b80d`: `ruff format --check` 124 files, `ruff check` clean,
+  `mypy` 32 files clean, `pytest` 503 passed and 8 skipped.
+- The report is generated from measured commit `a03b80d`; the docs/report commit
   follows after regeneration.
 
 ## Phase 3 verification
@@ -219,5 +218,8 @@ Key findings:
   Windows-follow-up sentence. Fixed both, wrapped copy/archive failures as
   `EvaluationError`, normalized root paths inside messages, exposed actual
   latency sample counts, removed raw stderr from setup errors, and corrected
-  stale status text. 65 006 tests pass; full corpus rerun and final re-audit
-  pending.
+  stale status text. 65 006 tests pass; full suite 503 passed, 8 skipped.
+- 2026-12-03: Reran the full seven-entry Linux/WSL corpus at `a03b80d`.
+  Summary: 7 entries, 0 errors, 0 false passes, 0 false positives, 0 parity and
+  0 truncation differences. The report includes tier latency, probe timing,
+  actual sample counts, and the Windows follow-up. Final re-audit pending.
