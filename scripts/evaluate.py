@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
 import json
 import math
 import os
@@ -45,6 +46,7 @@ EXPECTED_COMPARE = {
 }
 EXIT_CODES = {"pass": 0, "fail": 1, "partial": 2, "error": 2}
 VERSION_RE = re.compile(r"\d+(?:\.\d+)+")
+NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 LIMITATIONS = [
     "Fixture corpus only; no real repositories.",
     "Covers syntax, lint, type, and test failures; no boundary/empty-input or security faults.",
@@ -109,14 +111,20 @@ class BaselineResult:
 def load_corpus(path: Path) -> tuple[CorpusEntry, ...]:
     """Load and validate the corpus manifest."""
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8-sig")
     except OSError as error:
         raise EvaluationError(f"cannot read the corpus manifest: {error}") from error
+    except UnicodeDecodeError as error:
+        raise EvaluationError(f"invalid corpus manifest encoding: {error}") from error
+    try:
+        payload = json.loads(text)
     except json.JSONDecodeError as error:
         raise EvaluationError(f"invalid corpus manifest: {error}") from error
 
     if not isinstance(payload, list):
         raise EvaluationError("corpus manifest must be a JSON array")
+    if not payload:
+        raise EvaluationError("corpus manifest must contain at least one fixture")
 
     entries: list[CorpusEntry] = []
     seen: set[str] = set()
@@ -129,8 +137,8 @@ def load_corpus(path: Path) -> tuple[CorpusEntry, ...]:
         expected = raw.get("expected")
         compare = raw.get("compare")
 
-        if not isinstance(name, str) or not name:
-            raise EvaluationError("corpus entry has an empty or missing name")
+        if not isinstance(name, str) or not NAME_RE.fullmatch(name):
+            raise EvaluationError(f"corpus entry name must be a slug: {name!r}")
         if name in seen:
             raise EvaluationError(f"duplicate corpus name: {name}")
         if not isinstance(raw_path, str) or not raw_path:
@@ -226,6 +234,10 @@ def parse_strictr_output(stdout: str, exit_code: int) -> StrictrResult:
         if not isinstance(tier_status, str) or tier_status not in TIER_STATUSES:
             raise EvaluationError(f"invalid Strictr output: tier {tier_id} has an invalid status")
         tier_map[tier_id] = tier
+
+    missing_tiers = [tier_id for tier_id in TIER_ORDER if tier_id not in tier_map]
+    if missing_tiers:
+        raise EvaluationError(f"invalid Strictr output: missing tiers {missing_tiers}")
 
     duration_ms = 0
     timings = payload.get("timings")
@@ -534,6 +546,36 @@ def diff_keys(expected: Iterable[StaticKey], actual: Iterable[StaticKey]) -> dic
     return {"missing": missing, "extra": extra, "severity": severity_changes}
 
 
+def _add_unique(message: str, seen: set[str], messages: list[str]) -> None:
+    if message not in seen:
+        seen.add(message)
+        messages.append(message)
+
+
+def _pytest_parity(
+    entry: CorpusEntry, strictr: StrictrResult, baseline: BaselineResult
+) -> dict[str, list[str]]:
+    if entry.compare != "pytest":
+        return {"missing": [], "extra": []}
+    pytest_tier = strictr.tiers.get("tier2-pytest", {})
+    diagnostics = pytest_tier.get("diagnostics", [])
+    actual: set[str] = set()
+    if isinstance(diagnostics, list):
+        for diagnostic in diagnostics:
+            if isinstance(diagnostic, dict) and isinstance(diagnostic.get("test"), str):
+                actual.add(diagnostic["test"])
+    expected = set(baseline.failing_tests)
+    return {"missing": sorted(expected - actual), "extra": sorted(actual - expected)}
+
+
+def _is_false_pass(entry: CorpusEntry, result: StrictrResult) -> bool:
+    return entry.expected != "pass" and (result.status == "pass" or result.exit_code == 0)
+
+
+def _is_false_positive(entry: CorpusEntry, result: StrictrResult) -> bool:
+    return entry.expected == "pass" and result.status == "fail"
+
+
 def classify(
     entry: CorpusEntry, strictr: StrictrResult, baseline: BaselineResult
 ) -> tuple[str, ...]:
@@ -588,17 +630,10 @@ def classify(
             problems.append(f"baseline expected {expected_tier}; got {baseline.failing_tier}")
 
         if entry.compare == "pytest":
-            pytest_tier = strictr.tiers.get("tier2-pytest", {})
-            diagnostics = pytest_tier.get("diagnostics", [])
-            actual: set[str] = set()
-            if isinstance(diagnostics, list):
-                for diagnostic in diagnostics:
-                    if isinstance(diagnostic, dict) and isinstance(diagnostic.get("test"), str):
-                        actual.add(diagnostic["test"])
-            expected_tests = set(baseline.failing_tests)
-            for test in sorted(expected_tests - actual):
+            pytest_parity = _pytest_parity(entry, strictr, baseline)
+            for test in pytest_parity["missing"]:
                 problems.append(f"missing pytest test: {test}")
-            for test in sorted(actual - expected_tests):
+            for test in pytest_parity["extra"]:
                 problems.append(f"extra pytest test: {test}")
 
     return tuple(problems)
@@ -686,6 +721,21 @@ def render_report(result: dict[str, Any]) -> str:
                 for value in values:
                     parity_lines.append(f"- {item.get('name', 'unknown')} {kind}: {value}")
     lines.extend(parity_lines if parity_lines else ["- No static parity differences recorded."])
+
+    lines.extend(["", "## Pytest parity", ""])
+    pytest_lines: list[str] = []
+    for item in corpus_items:
+        if not isinstance(item, dict):
+            continue
+        pytest_parity = item.get("pytest_parity", {})
+        if not isinstance(pytest_parity, dict):
+            continue
+        for kind in ("missing", "extra"):
+            values = pytest_parity.get(kind, [])
+            if isinstance(values, list):
+                for value in values:
+                    pytest_lines.append(f"- {item.get('name', 'unknown')} {kind}: {value}")
+    lines.extend(pytest_lines if pytest_lines else ["- No pytest parity differences recorded."])
 
     lines.extend(["", "## False passes, false positives, and mismatches", ""])
     summary = result.get("summary", {})
@@ -790,7 +840,11 @@ def evaluate(corpus: tuple[CorpusEntry, ...], runs: int) -> dict[str, Any]:
         first_status: str | None = None
         first_exit: int | None = None
         mismatches: list[str] = []
+        seen_mismatches: set[str] = set()
         parity: dict[str, list[str]] = {"missing": [], "extra": [], "severity": []}
+        pytest_parity: dict[str, list[str]] = {"missing": [], "extra": []}
+        false_pass = False
+        false_positive = False
 
         for index in range(runs):
             with tempfile.TemporaryDirectory(prefix="strictr-eval-") as directory:
@@ -810,32 +864,46 @@ def evaluate(corpus: tuple[CorpusEntry, ...], runs: int) -> dict[str, Any]:
                     first_baseline = baseline
                     first_status = strictr.status
                     first_exit = strictr.exit_code
-                    mismatches.extend(classify(entry, strictr, baseline))
-                    if entry.compare in ("ruff", "mypy"):
-                        tier_id = "tier1-ruff" if entry.compare == "ruff" else "tier1-types"
-                        parity = diff_keys(
-                            baseline.static_keys,
-                            normalize_strictr_static(strictr, tier_id),
-                        )
-                        for kind in ("missing", "extra", "severity"):
-                            for key in parity[kind]:
-                                mismatches.append(f"{kind} parity: {key}")
                 elif first_status is not None and (
                     strictr.status != first_status or strictr.exit_code != first_exit
                 ):
-                    mismatches.append("nondeterministic Strictr status")
+                    _add_unique("nondeterministic Strictr status", seen_mismatches, mismatches)
+
+                for problem in classify(entry, strictr, baseline):
+                    _add_unique(problem, seen_mismatches, mismatches)
+
+                if entry.compare in ("ruff", "mypy"):
+                    tier_id = "tier1-ruff" if entry.compare == "ruff" else "tier1-types"
+                    current_parity = diff_keys(
+                        baseline.static_keys,
+                        normalize_strictr_static(strictr, tier_id),
+                    )
+                    for kind in ("missing", "extra", "severity"):
+                        for key in current_parity[kind]:
+                            _add_unique(f"{kind} parity: {key}", seen_mismatches, mismatches)
+                    if any(current_parity.values()) and not any(parity.values()):
+                        parity = current_parity
+
+                if entry.compare == "pytest":
+                    current_pytest = _pytest_parity(entry, strictr, baseline)
+                    if any(current_pytest.values()) and not any(pytest_parity.values()):
+                        pytest_parity = current_pytest
+
+                if _is_false_pass(entry, strictr):
+                    false_pass = True
+                if _is_false_positive(entry, strictr):
+                    false_positive = True
 
         if first_strictr is None or first_baseline is None:
             raise EvaluationError(f"no runs completed for {entry.name}")
 
-        if entry.expected == "pass":
-            if first_strictr.status == "fail":
-                false_positives += 1
-        elif first_strictr.status == "pass":
+        if false_pass:
             false_passes += 1
+        if false_positive:
+            false_positives += 1
         if mismatches:
             mismatch_count += 1
-        if any(parity.values()):
+        if any(parity.values()) or any(pytest_parity.values()):
             parity_count += 1
 
         fixture_results.append(
@@ -848,6 +916,7 @@ def evaluate(corpus: tuple[CorpusEntry, ...], runs: int) -> dict[str, Any]:
                 "baseline_failing_tier": first_baseline.failing_tier,
                 "mismatches": mismatches,
                 "parity": parity,
+                "pytest_parity": pytest_parity,
                 "latency_ms": {
                     "strictr": summarize_latencies(strictr_durations),
                     "baseline": summarize_latencies(baseline_durations),
@@ -879,15 +948,31 @@ def evaluate(corpus: tuple[CorpusEntry, ...], runs: int) -> dict[str, Any]:
 
 def write_outputs(result: dict[str, Any], out_dir: Path) -> None:
     """Write report.json and report.md to *out_dir*."""
+    json_tmp = out_dir / "report.json.tmp"
+    markdown_tmp = out_dir / "report.md.tmp"
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "report.json").write_text(
+        json_tmp.write_text(
             json.dumps(result, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
-        (out_dir / "report.md").write_text(render_report(result), encoding="utf-8")
+        markdown_tmp.write_text(render_report(result), encoding="utf-8")
+        json_tmp.replace(out_dir / "report.json")
+        markdown_tmp.replace(out_dir / "report.md")
     except OSError as error:
         raise EvaluationError(f"cannot write the report to {out_dir}: {error}") from error
+    finally:
+        for temporary in (json_tmp, markdown_tmp):
+            with contextlib.suppress(OSError):
+                temporary.unlink(missing_ok=True)
+
+
+def _clear_outputs(out_dir: Path) -> None:
+    for name in ("report.json", "report.md"):
+        try:
+            (out_dir / name).unlink(missing_ok=True)
+        except OSError as error:
+            raise EvaluationError(f"cannot clear the previous report: {error}") from error
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -901,6 +986,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--runs must be at least 1")
 
     try:
+        _clear_outputs(args.out)
         corpus = load_corpus(args.corpus)
         result = evaluate(corpus, args.runs)
         result["command"] = _format_command(args)
