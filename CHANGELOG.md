@@ -16,6 +16,9 @@ Versioning once a public release exists.
   truncation notices; discovery-error `scope.targets` are root-relative, sorted,
   de-duplicated, and POSIX-separated. Discovery failures still return a valid
   error envelope.
+- Spec `005-evaluation-harness` is implemented, merged, and archived. The manual
+  evaluation harness and first parity/cold-latency report are in place; no
+  product behavior changed.
 - Architecture is approved; spec 002 is archived, while
   `docs/architecture/` and `docs/adr/` remain living documents.
 - Product discovery is approved; spec 001 is archived and its durable documents

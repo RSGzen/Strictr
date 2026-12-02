@@ -1,7 +1,7 @@
 # Blueprint: Evaluation harness and first parity baseline
 
-- Spec: `specs/active/005-evaluation-harness/spec.md`
-- Status: approved; implemented and audited (2026-12-01)
+- Spec: `specs/archive/005-evaluation-harness/spec.md`
+- Status: done; merged as PR #16 at `54e9946` and archived (2026-12-02)
 - Owner: Ge Rui Sen
 
 ## Approach
@@ -474,4 +474,9 @@ Resolved technical decisions in this blueprint:
 
 ## Retrospective
 
-Fill after completion: what worked, what did not, one change.
+What worked: freezing the contract tests, running a one-pass full-corpus check
+before the 20-run measurement, and using a fresh read-only audit before merge.
+What did not: the first audit found an empty-corpus false green and checks that
+covered only run 0; the blueprint also named failure-mode tests before they
+existed. One change: keep the failure-mode table and test node IDs in lockstep,
+and probe empty and invalid inputs before declaring the harness ready.
