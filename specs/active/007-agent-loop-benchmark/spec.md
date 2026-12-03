@@ -131,6 +131,10 @@ The manifest records per task: `id`, `family`, `path`, `editable`, `protected`,
 `expected_turns`, and SHA-256 hashes. All paths are repository-relative POSIX
 paths. No absolute paths, `..`, symlinks, or paths outside the task root.
 
+Hidden test files use the `test_007_hidden_` filename prefix. The harness copies
+the hidden directory into `tests/` for grading and separates the visible and
+hidden pytest runs by that prefix, so visible tests stay visible in the loop.
+
 Reference, cheat, and mutant files are complete replacement files, not patches.
 This avoids a patch-application dependency and a second failure mode.
 
@@ -389,3 +393,4 @@ Remaining implementation questions, resolved in Phase 2:
 | 2026-12-03 | 1.0 | Owner approved the Phase 1 decisions; spec frozen for stubbing and tests | Ge Rui Sen |
 | 2026-12-03 | 1.1 | Recorded the ADR impact check: no new ADR required; no contract, dependency, or product module boundary changes | Ge Rui Sen |
 | 2026-12-03 | 1.2 | AC-2 now requires the task-tree SHA-256 to match the manifest; a mismatch is a stale corpus error | Ge Rui Sen |
+| 2026-12-04 | 1.3 | Hidden test files use the `test_007_hidden_` prefix so the toolchain can separate visible and hidden runs | Ge Rui Sen |

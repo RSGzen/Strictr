@@ -1020,7 +1020,9 @@ branch can be deleted without a migration.
 
 - [ ] Freeze the feedback character cap. The proposal is 16,000 characters per
       message; both arms use it and truncation is explicit.
-- [ ] Freeze the hidden-test injection path and naming rule.
+- [x] Hidden-test injection path and naming rule: files use the
+      `test_007_hidden_` prefix under `tests/`; the toolchain runs visible and
+      hidden pytest subsets separately.
 - [ ] Confirm `.env` parsing edge cases: `export` prefix, quoted values, and
       inline comments.
 - [ ] Confirm the exact model slug, provider tag, quantization, and price
