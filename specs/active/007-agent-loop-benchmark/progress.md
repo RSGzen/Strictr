@@ -1,33 +1,28 @@
 # Progress: Agent-loop verification benchmark
 
-- Phase: 3 Implement & Reconcile (WU-3 complete)
+- Phase: 2 Stub & Test (WU-4a frozen; WU-1 to WU-3 implemented)
 - Spec: 007
 - Branch: test/007-agent-loop-benchmark
-- Last gate: WU-3 implementation at `da7b8be`, live canary hardening at
-  `0e8d862`, and the canary test addendum at `e318ed1`; full local gate 670
-  passed, 9 skipped; WU-3 focused tests 53 passed; WU-1/WU-2 tests 114 passed and
-  1 skipped; format, lint, and strict types clean
-- Frozen tests: WU-1 at `35174e6`; WU-2 at `abdadf8` (the `06bdf7b` freeze was
-  strengthened after review); WU-3 at `eab7472` plus the `e318ed1` canary
-  truncation addendum. WU-3 test files:
-  `tests/unit/test_agent_loop_model.py`,
-  `tests/unit/test_agent_loop_accounting.py`, and
-  `tests/acceptance/test_agent_loop_api_failures.py`
-- Next command: start WU-4 Phase 2 and run
-  `uv run pytest tests/unit/test_agent_loop_validate.py -q` after its frozen
-  tests exist
-- Spec changes: 1.1 records the ADR impact check; 1.2 adds the task-tree hash
-  check
+- Last gate: WU-4a tests frozen at `63489c2`; 12 failing (11
+  `NotImplementedError` plus one missing-findings assertion); WU-1/WU-2/WU-3
+  frozen tests 167 passed and 1 skipped; format, lint, and strict types clean
+- Frozen tests: WU-1 at `35174e6`; WU-2 at `abdadf8`; WU-3 at `eab7472` plus
+  `e318ed1`; WU-4a at `63489c2`:
+  `tests/unit/test_agent_loop_toolchain.py` and
+  `tests/acceptance/test_agent_loop_corpus.py`
+- Next command: `uv run pytest tests/unit/test_agent_loop_toolchain.py
+  tests/acceptance/test_agent_loop_corpus.py -q`
+- Spec changes: 1.1 ADR impact; 1.2 task-tree hash; 1.3 hidden test prefix
+  `test_007_hidden_`
 - Blueprint changes: WU-2/WU-3 public contracts, `FormatError.kind`, outcome and
   termination vocabulary, loop-owned feedback cap, verifier acceptance tests,
   OpenRouter/canary contracts, `Usage.is_byok`, native-basis canary,
-  client-owned truncation, and live provider-tag matching; the 1,804-line module
-  split is deferred to WU-6
-- Open items: WU-4 real ten-task corpus and `run_toolchain_checks`; WU-2
-  verifiers leave `findings` empty, so WU-4 must populate normalized findings
-  before the initial parity check can be honest. Added files under protected
-  directories are deferred to Phase 4 failure-mode coverage. The measured grid
-  still requires the probe, pilot, report, and a fresh budget check
+  client-owned truncation, live provider-tag matching, and the hidden-prefix
+  convention; the module split is deferred to WU-6
+- Open items: implement WU-4a toolchain checks and normalized findings; then
+  WU-4b authors and validates the real ten-task corpus; WU-5 probe, pilot, and
+  measured grid. Added files under protected directories are deferred to Phase 4
+  failure-mode coverage
 - Live canary: 2026-12-04, model `deepseek/deepseek-v4.1-flash-1017`, pinned
   provider `deepinfra/fp8`, basis `native`, cost `$0.000013`; no scored report
   was written. The key stayed in `.env` and was never printed
@@ -77,3 +72,7 @@
   names/canonical model, add a usage-only `complete_canary` path, and extend
   generation retries. The canary test addendum is `e318ed1`. Live canary passed
   at `native` basis for `$0.000013`.
+- 2026-12-04: Phase 2 WU-4a tests frozen at `63489c2`. Coverage: independent
+  non-fail-fast toolchain checks, normalized findings parity, real-tool mini
+  corpus validation, stale green corpus rejection, and the hidden-test prefix
+  convention. No behavior implemented.
