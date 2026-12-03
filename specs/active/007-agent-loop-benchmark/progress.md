@@ -1,17 +1,34 @@
 # Progress: Agent-loop verification benchmark
 
-- Phase: 3 Implement & Reconcile (WU-5 implemented; measured grid restarted)
+- Phase: 3 Implement & Reconcile (WU-5 complete; measured report published)
 - Spec: 007
 - Branch: test/007-agent-loop-benchmark
-- Last gate: WU-5 implementation at `f3a228c`, survival correction `d09f4fc`,
-  metrics fix `20cbdf4`, truncation hardening `fc022a6`; WU-5 tests 47 passed;
-  full gate 729 passed and 9 skipped before the hardening; probe 30 samples;
-  pilot 4/4 resolved, 0 false passes; corpus validation green with the 16k cap
+- Last gate: measured report at `cffadc1`; 100 runs, 94 resolved, raw 47/50 and
+  compact 47/50; 0 tool false passes; 6 T08 hidden-only task false passes;
+  compact feedback larger than raw in every family; budget $0.0217; full gate
+  731 passed and 9 skipped; format, lint, and strict types clean
 - Frozen tests: WU-1 at `35174e6`; WU-2 at `abdadf8`; WU-3 at `eab7472` plus
-  `e318ed1`; WU-4a at `63489c2`; WU-5 at `8a968fd` plus `d09f4fc`
-- Next command: wait for `--measure`; inspect `build/eval/007/report.json` and
-  `docs/product/evaluations/007-agent-loop.md`; then run the full gate and
-  Phase 5 audit
+  `e318ed1`; WU-4a at `63489c2`; WU-5 at `8a968fd` plus `d09f4fc`; the
+  task/tool false-pass addendum is at `cffadc1`
+- Next command: Phase 5 read-only audit, then archive/report closeout and PR
+- Spec changes: 1.1 ADR impact; 1.2 task-tree hash; 1.3 hidden test prefix;
+  1.4 third lint task instead of syntax; 1.5 16k output cap
+- Blueprint changes: WU-2/WU-3 public contracts, `FormatError.kind`, outcome and
+  termination vocabulary, loop-owned feedback cap, verifier acceptance tests,
+  OpenRouter/canary contracts, `Usage.is_byok`, native-basis canary,
+  client-owned truncation, live provider-tag matching, hidden-prefix convention,
+  toolchain findings normalization, WU-5 probe/report/analysis semantics,
+  tool-false-pass report behavior, and 16k cap
+- Measured result: the token-reduction hypothesis is not supported on this
+  corpus; both arms resolve the same 47/50; compact feedback is larger in every
+  family; T08 has six visible-pass/hidden-fail task false passes. The report is
+  valid and exits 0; no tool false pass was observed
+- Open items: Phase 5 audit, spec archive, PR readiness, module split (deferred
+  to WU-6/Phase 4), and added-file protected-path coverage. The measured spend
+  is $0.0217; the first aborted 8192-cap attempt is not included
+- Live canary: 2026-12-04, model `deepseek/deepseek-v4.1-flash-1017`, pinned
+  provider `deepinfra/fp8`, basis `native`, cost `$0.000013`; no scored report
+  was written. The key stayed in `.env` and was never printed
 - Spec changes: 1.1 ADR impact; 1.2 task-tree hash; 1.3 hidden test prefix
   `test_007_hidden_`; 1.4 replace the syntax control with a third lint task
   because the raw baseline has no Tier 0 equivalent
@@ -102,3 +119,10 @@
   16384 (spec 1.5), a truncated run is recorded as invalid, and the grid
   continues instead of discarding all 100 runs. Corpus validation remains green.
   The measured grid restarted in the background.
+- 2026-12-04: Measured grid completed. Raw and compact both resolved 47/50;
+  compact feedback was larger in every family; T08 produced six visible-pass/
+  hidden-fail task false passes; there were zero tool false passes. Spend was
+  $0.0217. The first report double-counted hidden-only failures as tool false
+  passes; fixed at `cffadc1` and the report was regenerated from saved runs and
+  now exits 0. Durable docs now record the negative token result. Full gate
+  731 passed, 9 skipped. Phase 5 audit remains.
