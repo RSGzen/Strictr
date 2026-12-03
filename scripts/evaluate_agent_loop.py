@@ -21,7 +21,8 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterator, Mapping, Sequence
+import xml.etree.ElementTree as ET
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -36,6 +37,7 @@ DEFAULT_MAX_TURNS = 8
 DEFAULT_FEEDBACK_CHAR_CAP = 16000
 DEFAULT_REPEATS = 3
 DEFAULT_ENV_FILE = Path(".env")
+HIDDEN_TEST_PREFIX = "test_007_hidden_"
 
 OPENROUTER_ENV_VAR = "OPENROUTER_API_KEY"
 DEFAULT_OPENROUTER_URL = "https://openrouter.ai/api/v1"
@@ -1176,20 +1178,23 @@ def task_tree_sha256(task_root: Path) -> str:
 
 
 def run_raw_verifier(project: Path) -> ArmResult:
-    """Run the raw fail-fast chain and return its feedback.
+    """Run the raw fail-fast chain and return its feedback and findings.
 
     Ruff, mypy, and pytest run from *project* in that order. The first failing
     tier stops the chain. Exit code 1 is a finding; any other nonzero exit is a
     crash and is reported as ``error``. Pytest's "no tests collected" exit code
     is a pass because the corpus treats visible tests as optional context.
+
+    Findings are normalized from ruff JSON, mypy JSON Lines, and pytest JUnit
+    XML; feedback stays the captured text of the failing command. Invalid tool
+    evidence is an error, never a finding or a pass.
     """
     started = time.perf_counter()
-    tiers = (
+    static_tiers = (
         ("tier1-ruff", _ruff_command(), "ruff check --no-fix ."),
         ("tier1-types", (sys.executable, "-m", "mypy", "."), "python -m mypy ."),
-        ("tier2-pytest", (sys.executable, "-m", "pytest", "-q"), "python -m pytest -q"),
     )
-    for tier, command, label in tiers:
+    for tier, command, label in static_tiers:
         output = _run_process(command, project)
         feedback = _command_feedback(label, output)
         duration_ms = _elapsed_ms(started)
@@ -1199,12 +1204,47 @@ def run_raw_verifier(project: Path) -> ArmResult:
             return ArmResult("error", tier, feedback, output.exit_code, duration_ms, False)
         if output.exit_code == 0:
             continue
-        if tier == "tier2-pytest" and output.exit_code == 5:
+        if output.exit_code == 1:
+            try:
+                findings = _raw_static_findings(tier, project)
+            except EvaluationError as error:
+                return ArmResult("error", tier, f"{feedback}\n{error}", 1, duration_ms, False)
+            return ArmResult("fail", tier, feedback, 1, duration_ms, False, findings)
+        return ArmResult("error", tier, feedback, output.exit_code, duration_ms, False)
+
+    with tempfile.TemporaryDirectory(prefix="strictr-007-junit-") as directory:
+        junit_path = Path(directory) / "junit.xml"
+        command = (
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-o",
+            "junit_family=xunit1",
+            f"--junitxml={junit_path}",
+        )
+        output = _run_process(command, project)
+        feedback = _command_feedback("python -m pytest -q", output)
+        duration_ms = _elapsed_ms(started)
+        if output.timed_out:
+            return ArmResult("timeout", "tier2-pytest", feedback, None, duration_ms, False)
+        if output.error or _missing_tool(output):
+            return ArmResult(
+                "error", "tier2-pytest", feedback, output.exit_code, duration_ms, False
+            )
+        if output.exit_code == 0:
+            return ArmResult("pass", None, "", 0, duration_ms, False)
+        if output.exit_code == 5:
             return ArmResult("pass", None, feedback, 5, duration_ms, False)
         if output.exit_code == 1:
-            return ArmResult("fail", tier, feedback, 1, duration_ms, False)
-        return ArmResult("error", tier, feedback, output.exit_code, duration_ms, False)
-    return ArmResult("pass", None, "", 0, _elapsed_ms(started), False)
+            try:
+                findings = _normalize_pytest_findings(junit_path, project)
+            except EvaluationError as error:
+                return ArmResult(
+                    "error", "tier2-pytest", f"{feedback}\n{error}", 1, duration_ms, False
+                )
+            return ArmResult("fail", "tier2-pytest", feedback, 1, duration_ms, False, findings)
+        return ArmResult("error", "tier2-pytest", feedback, output.exit_code, duration_ms, False)
 
 
 def run_strictr_verifier(project: Path) -> ArmResult:
@@ -1212,7 +1252,9 @@ def run_strictr_verifier(project: Path) -> ArmResult:
 
     The envelope's top-level status is the result. ``partial`` and ``error``
     are harness errors, never passes. Invalid JSON or a missing failing tier is
-    an error, not an inferred failure.
+    an error, not an inferred failure. Findings use the envelope's ``test``
+    field for pytest diagnostics and ``path:line:column code severity`` for
+    static diagnostics.
     """
     started = time.perf_counter()
     command = (
@@ -1259,19 +1301,55 @@ def run_strictr_verifier(project: Path) -> ArmResult:
     tiers = payload.get("tiers")
     if not isinstance(status, str) or not isinstance(tiers, list):
         return ArmResult("error", None, feedback, output.exit_code, duration_ms, False)
+    findings = _strictr_findings(tiers)
     if status == "pass":
-        return ArmResult("pass", None, feedback, output.exit_code, duration_ms, False)
+        return ArmResult("pass", None, feedback, output.exit_code, duration_ms, False, findings)
     if status == "fail":
         failing = _first_failing_tier(tiers)
         if failing is None:
             return ArmResult("error", None, feedback, output.exit_code, duration_ms, False)
-        return ArmResult("fail", failing, feedback, output.exit_code, duration_ms, False)
-    return ArmResult("error", None, feedback, output.exit_code, duration_ms, False)
+        return ArmResult("fail", failing, feedback, output.exit_code, duration_ms, False, findings)
+    return ArmResult("error", None, feedback, output.exit_code, duration_ms, False, findings)
 
 
 def run_toolchain_checks(project: Path, *, hidden: bool = False) -> CheckResult:
-    """Run the independent raw checks for validation or grading."""
-    raise NotImplementedError
+    """Run the independent ruff, mypy, and pytest checks without fail-fast.
+
+    The visible subset is every ``tests/**/test_*.py`` file whose name does not
+    start with ``test_007_hidden_``. When *hidden* is true the hidden subset runs
+    separately and both test outcomes are recorded; otherwise the hidden result
+    is not applicable and recorded as true. A missing tool, crash, timeout, or
+    empty test subset is a failed check, never a pass.
+    """
+    errors: list[str] = []
+
+    ruff_ok, ruff_error = _check_command("ruff", _ruff_command(), project)
+    if ruff_error is not None:
+        errors.append(ruff_error)
+
+    mypy_ok, mypy_error = _check_command("mypy", (sys.executable, "-m", "mypy", "."), project)
+    if mypy_error is not None:
+        errors.append(mypy_error)
+
+    visible_files, hidden_files = _test_file_subsets(project)
+    visible_tests_ok, visible_error = _check_pytest("visible tests", visible_files, project)
+    if visible_error is not None:
+        errors.append(visible_error)
+
+    if hidden:
+        hidden_tests_ok, hidden_error = _check_pytest("hidden tests", hidden_files, project)
+        if hidden_error is not None:
+            errors.append(hidden_error)
+    else:
+        hidden_tests_ok = True
+
+    return CheckResult(
+        ruff_ok=ruff_ok,
+        mypy_ok=mypy_ok,
+        visible_tests_ok=visible_tests_ok,
+        hidden_tests_ok=hidden_tests_ok,
+        errors=tuple(errors),
+    )
 
 
 def parse_edit(text: str, task: TaskSpec) -> Edit | GiveUp | FormatError:
@@ -2287,6 +2365,253 @@ def _first_failing_tier(tiers: list[Any]) -> str | None:
         tier_id = tier.get("id")
         return tier_id if isinstance(tier_id, str) and tier_id else None
     return None
+
+
+def _strictr_findings(tiers: Sequence[Any]) -> tuple[str, ...]:
+    findings: list[str] = []
+    for tier in tiers:
+        if not isinstance(tier, dict):
+            continue
+        diagnostics = tier.get("diagnostics")
+        if not isinstance(diagnostics, list):
+            continue
+        for item in diagnostics:
+            if not isinstance(item, dict):
+                continue
+            test = item.get("test")
+            if isinstance(test, str) and test:
+                findings.append(test)
+                continue
+            path = item.get("path")
+            code = item.get("code")
+            severity = item.get("severity")
+            if (
+                not isinstance(path, str)
+                or not isinstance(code, str)
+                or not isinstance(severity, str)
+            ):
+                continue
+            try:
+                line = _position(item.get("line"))
+                column = _position(item.get("column"))
+            except EvaluationError:
+                continue
+            findings.append(_static_finding(path, line, column, code, severity))
+    return tuple(sorted(findings))
+
+
+def _raw_static_findings(tier: str, project: Path) -> tuple[str, ...]:
+    parser: Callable[[str, Path], tuple[str, ...]]
+    if tier == "tier1-ruff":
+        label = "ruff"
+        command = _ruff_json_command()
+        parser = _normalize_ruff
+    elif tier == "tier1-types":
+        label = "mypy"
+        command = (sys.executable, "-m", "mypy", "--output=json", "--", ".")
+        parser = _normalize_mypy
+    else:
+        raise EvaluationError(f"unknown static tier: {tier}")
+
+    output = _run_process(command, project)
+    if output.timed_out:
+        raise EvaluationError(f"{label} JSON output timed out")
+    if output.error:
+        raise EvaluationError(f"{label} JSON output could not start")
+    if _missing_tool(output):
+        raise EvaluationError(f"{label} is not installed or not importable")
+    if output.exit_code != 1:
+        raise EvaluationError(f"{label} JSON output exited with {output.exit_code}")
+    return parser(output.stdout, project)
+
+
+def _ruff_json_command() -> tuple[str, ...]:
+    executable = shutil.which("ruff")
+    if executable is not None:
+        return (executable, "check", "--output-format=json", "--no-fix", ".")
+    return (sys.executable, "-m", "ruff", "check", "--output-format=json", "--no-fix", ".")
+
+
+def _normalize_ruff(stdout: str, project: Path) -> tuple[str, ...]:
+    try:
+        payload = json.loads(stdout)
+    except json.JSONDecodeError as error:
+        raise EvaluationError(f"invalid ruff JSON: {error}") from error
+    if not isinstance(payload, list):
+        raise EvaluationError("invalid ruff JSON: expected an array")
+
+    findings: list[str] = []
+    for item in payload:
+        if not isinstance(item, dict):
+            raise EvaluationError("invalid ruff JSON: finding is not an object")
+        filename = item.get("filename")
+        location = item.get("location")
+        if not isinstance(filename, str) or not filename:
+            raise EvaluationError("invalid ruff JSON: finding has no filename")
+        if not isinstance(location, dict):
+            raise EvaluationError("invalid ruff JSON: finding has no location")
+        line = _position(location.get("row"))
+        column = _position(location.get("column"))
+        code = item.get("code")
+        if not isinstance(code, str) or not code:
+            code = "ruff-error"
+        severity = item.get("severity", "error")
+        if not isinstance(severity, str) or not severity:
+            severity = "error"
+        findings.append(
+            _static_finding(_relative_posix(Path(filename), project), line, column, code, severity)
+        )
+    return tuple(sorted(findings))
+
+
+def _normalize_mypy(stdout: str, project: Path) -> tuple[str, ...]:
+    findings: list[str] = []
+    for text_line in stdout.splitlines():
+        if not text_line.strip():
+            continue
+        try:
+            item = json.loads(text_line)
+        except json.JSONDecodeError as error:
+            raise EvaluationError(f"invalid mypy JSON: {error}") from error
+        if not isinstance(item, dict):
+            raise EvaluationError("invalid mypy JSON: finding is not an object")
+        filename = item.get("file")
+        if not isinstance(filename, str) or not filename:
+            raise EvaluationError("invalid mypy JSON: finding has no file")
+        line = _position(item.get("line"))
+        column = _position(item.get("column"))
+        code = item.get("code")
+        if not isinstance(code, str) or not code:
+            code = "mypy-error"
+        severity = item.get("severity", "error")
+        if not isinstance(severity, str) or not severity:
+            severity = "error"
+        findings.append(
+            _static_finding(_relative_posix(Path(filename), project), line, column, code, severity)
+        )
+    return tuple(sorted(findings))
+
+
+def _normalize_pytest_findings(xml_path: Path, project: Path) -> tuple[str, ...]:
+    try:
+        document = ET.parse(xml_path).getroot()
+    except (OSError, ET.ParseError) as error:
+        raise EvaluationError(f"invalid JUnit XML: {error}") from error
+    if document.tag == "testsuite":
+        suites = [document]
+    elif document.tag == "testsuites":
+        suites = document.findall("testsuite")
+    else:
+        raise EvaluationError("invalid JUnit XML: expected a testsuite or testsuites root")
+
+    tests: set[str] = set()
+    for suite in suites:
+        for case in suite.findall("testcase"):
+            if case.find("failure") is None and case.find("error") is None:
+                continue
+            name = case.get("name")
+            file_value = case.get("file")
+            if not isinstance(name, str) or not name:
+                raise EvaluationError("invalid JUnit XML: failing testcase has no name")
+            if not isinstance(file_value, str) or not file_value:
+                raise EvaluationError("invalid JUnit XML: failing testcase has no file")
+
+            path = _relative_posix(Path(file_value), project)
+            classname = case.get("classname") or ""
+            module = path.removesuffix(".pyi").removesuffix(".py").replace("/", ".")
+            if not classname or classname == module:
+                test_id = f"{path}::{name}"
+            elif classname.startswith(f"{module}."):
+                class_path = classname[len(module) + 1 :].replace(".", "::")
+                test_id = f"{path}::{class_path}::{name}"
+            else:
+                test_id = f"{classname.replace('.', '::')}::{name}"
+            tests.add(test_id)
+    return tuple(sorted(tests))
+
+
+def _relative_posix(path: Path, root: Path) -> str:
+    candidate = path if path.is_absolute() else root / path
+    try:
+        return candidate.resolve().relative_to(root.resolve()).as_posix()
+    except (OSError, ValueError) as error:
+        raise EvaluationError(f"path is outside the project root: {path}") from error
+
+
+def _static_finding(path: str, line: int, column: int, code: str, severity: str) -> str:
+    return f"{path}:{line}:{column} {code} {severity}"
+
+
+def _position(value: object) -> int:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 1:
+        return value
+    raise EvaluationError("invalid diagnostic position")
+
+
+def _check_command(
+    label: str,
+    command: Sequence[str],
+    project: Path,
+    *,
+    no_tests_exit: int | None = None,
+) -> tuple[bool, str | None]:
+    output = _run_process(command, project)
+    if output.timed_out:
+        return False, f"{label}: timed out after {_VERIFICATION_TIMEOUT_S}s"
+    if output.error:
+        detail = _one_line(output.stderr) or "could not start"
+        return False, f"{label}: {detail}"
+    if _missing_tool(output):
+        return False, f"{label}: tool is not installed or not importable"
+    code = output.exit_code
+    if code is None:
+        return False, f"{label}: exited without a status code"
+    if code == 0:
+        return True, None
+    if no_tests_exit is not None and code == no_tests_exit:
+        return False, f"{label}: no tests collected"
+    if code == 1:
+        return False, f"{label}: check failed"
+    detail = _one_line(output.stderr or output.stdout)
+    message = f"{label}: crashed with exit code {code}"
+    return False, f"{message}: {detail}" if detail else message
+
+
+def _check_pytest(label: str, files: Sequence[Path], project: Path) -> tuple[bool, str | None]:
+    if not files:
+        return False, f"{label}: no test files found"
+    command = (
+        sys.executable,
+        "-m",
+        "pytest",
+        "-q",
+        *(path.relative_to(project).as_posix() for path in files),
+    )
+    return _check_command(label, command, project, no_tests_exit=5)
+
+
+def _test_file_subsets(project: Path) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
+    tests_dir = project / "tests"
+    if not tests_dir.is_dir():
+        return (), ()
+    visible: list[Path] = []
+    hidden: list[Path] = []
+    for path in sorted(tests_dir.rglob("test_*.py")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        if path.name.startswith(HIDDEN_TEST_PREFIX):
+            hidden.append(path)
+        else:
+            visible.append(path)
+    return tuple(visible), tuple(hidden)
+
+
+def _one_line(text: str, limit: int = 200) -> str:
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped:
+            return stripped if len(stripped) <= limit else f"{stripped[: limit - 3]}..."
+    return ""
 
 
 def _extract_single_object(text: str) -> dict[str, Any] | FormatError:
