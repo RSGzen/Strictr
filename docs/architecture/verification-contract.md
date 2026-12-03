@@ -2,7 +2,7 @@
 
 Status: approved (spec `002` archived)
 Owner: Ge Rui Sen
-Last updated: 2026-11-22
+Last updated: 2026-12-03
 Related: [system overview](system-overview.md),
 [ADR 0004](../adr/0004-verification-contract-and-statuses.md)
 
@@ -125,6 +125,9 @@ Top-level rules:
   `--type-checker none`.
 - Tier 2 (tests) is required when tests exist. No tests is `skipped` and does not
   make the result `partial`. Missing pytest when tests exist is `error`.
+- Tests may be explicitly disabled with `--no-tests`; the tier is recorded as
+  `skipped` with `skipped_reason: "disabled_by_user"` and does not by itself
+  make the result `partial`.
 - A user-disabled check is recorded as `skipped` with
   `skipped_reason: "disabled_by_user"` and is a deliberate reduction of scope.
 

@@ -33,6 +33,7 @@ def run_check(
     *,
     type_checker: TypeCheckerChoice | None = None,
     timeout: float | None = None,
+    run_tests: bool = True,
 ) -> CheckResult:
     """Discover *targets*, run the pipeline, and return the assembled result.
 
@@ -49,6 +50,7 @@ def run_check(
             runner,
             type_checker=type_checker,
             timeout=timeout,
+            run_tests=run_tests,
         )
 
     context = CheckContext(
@@ -57,6 +59,7 @@ def run_check(
         files=discovery.files,
         timeout=timeout,
         type_checker=type_checker,
+        run_tests=run_tests,
     )
     scope = Scope(
         root=relative_posix(discovery.root, Path.cwd()),
@@ -84,6 +87,7 @@ def _discovery_result(
     *,
     type_checker: TypeCheckerChoice | None,
     timeout: float | None,
+    run_tests: bool,
 ) -> CheckResult:
     recorded = _recorded_targets(targets)
     context = CheckContext(
@@ -92,6 +96,7 @@ def _discovery_result(
         files=(),
         timeout=timeout,
         type_checker=type_checker,
+        run_tests=run_tests,
     )
     scope = Scope(root=".", targets=recorded)
     reason = _NO_FILES_MESSAGE if str(error) == _NO_FILES_MESSAGE else _DISCOVERY_REASON

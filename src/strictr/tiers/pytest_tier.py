@@ -53,6 +53,9 @@ class PytestTier:
         node IDs and failure evidence in the diagnostic message.
         """
         started = time.perf_counter()
+        if not context.run_tests:
+            return self._skip(started, "disabled_by_user", meta={"disabled": True})
+
         timeout = DEFAULT_TIMEOUT_SECONDS if context.timeout is None else context.timeout
         probe = (sys.executable, "-m", "pytest", "--version")
         try:

@@ -15,8 +15,9 @@ pytest suite. The contract schema, golden fixtures, CLI, and acceptance tests ar
 in place. Spec `004-verification-hardening` is implemented and archived; it adds
 edge-case coverage without changing the v0.1 contract. Spec
 `005-evaluation-harness` is implemented, merged, and archived: the manual
-evaluation harness and first parity/cold-latency report are in place. There is no
-active spec.
+evaluation harness and first parity/cold-latency report are in place. Spec
+`006-real-repository-parity` is in progress: static-only checks and a pinned
+real-repository evaluation corpus.
 
 ## Usage
 
@@ -26,13 +27,16 @@ Run the check command from the project root:
 uv run strictr check src tests
 uv run strictr check --json
 uv run strictr check . --type-checker pyright --timeout 60
+uv run strictr check . --no-tests
 uv run python -m strictr check
 uv run strictr --version
 ```
 
 No paths means `.`. `--json` writes one compact JSON envelope to stdout.
 `--type-checker` accepts `mypy`, `pyright`, or `none`. `--timeout SECONDS`
-overrides every subprocess tier and version check for the run.
+overrides every subprocess tier and version check for the run. `--no-tests`
+explicitly skips the test tier; the envelope records it as `skipped` with
+`disabled_by_user`, and the default remains the full test suite.
 
 Strictr runs tools locally with the user's privileges. It is not a sandbox.
 

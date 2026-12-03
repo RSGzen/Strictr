@@ -82,6 +82,15 @@ Use public Python repositories with pinned commits and compatible licenses.
 Record the repository, commit, Python version, tool versions, and configuration.
 Do not use private code in public reports.
 
+The first real-repository corpus (spec `006`) uses seven entries: Strictr itself,
+a 25-finding truncation variant, and five external repositories (Click, Flask,
+HTTPX, Starlette, Poetry). Each entry pins a full commit SHA, its own ruff and
+mypy versions from its lockfile, requirements file, or pre-commit config, and a
+declared platform set. A full raw ruff/mypy run must be clean before the entry is
+accepted; CI status or a changed-files-only mypy run is not enough. The first
+report runs on Linux/WSL with Python 3.12 environments. Click and Flask are
+Linux-clean only; HTTPX, Starlette, Poetry, and Strictr are also Windows-clean.
+
 ### Fault corpus
 
 Use mutation testing (`mutmut` or `cosmic-ray`) to inject known faults:
@@ -95,6 +104,11 @@ Use mutation testing (`mutmut` or `cosmic-ray`) to inject known faults:
 
 Each fault has a known expected failure tier. Clean baselines establish the
 false-positive rate.
+
+The first real-repository report uses one seeded fault per entry instead of a
+mutation run. A wrapper inherits detection from the underlying tools; seeded
+faults directly test surface fidelity. Mutation remains a later corpus for
+analyzer or test-suite strength, not a wrapper KPI.
 
 ### Agent-loop benchmark
 
@@ -259,14 +273,28 @@ Every evaluation report should include:
 
 The first fixture-level measurement is in
 [evaluations/005-parity-latency-baseline.md](evaluations/005-parity-latency-baseline.md)
-(spec `005`, archived). It covers six committed fixtures, reports zero parity differences
-and zero false passes or positives, and records cold latency on Windows. It
-covers syntax, lint, type, and test failures only. Mutation, real-repository,
-medium/large, agent-loop, and token measurements have not been run. All targets
+(spec `005`, archived). It covers six committed fixtures, reports zero parity
+differences and zero false passes or positives, and records cold latency on
+Windows. It covers syntax, lint, type, and test failures only.
+
+The first real-repository measurement is in
+[evaluations/006-real-repository-parity.md](evaluations/006-real-repository-parity.md)
+(spec `006`, in progress). It covers seven pinned entries and ten runs per
+entry on Linux/WSL. It reports zero parity differences, zero false passes, zero
+false positives, and correct 20-diagnostic truncation for a 25-finding seed. It
+covers static tiers only (Tier 0, ruff, mypy); pytest is never executed. Click
+and Flask are Linux-clean but not Windows-clean, so a Windows subset is a
+follow-up.
+
+Mutation, Tier 2 real-suite parity, medium/large synthetic fixtures, the
+agent-loop benchmark, and token measurements have not been run. All targets
 remain hypotheses.
 
 ## References
 
+- mypy_primer: <https://github.com/hauntsaninja/mypy_primer>
+- Ruff ecosystem checks: <https://github.com/astral-sh/ruff/tree/main/python/ruff-ecosystem>
+- Pylint primer: <https://github.com/pylint-dev/pylint/blob/main/tests/primer/packages_to_prime.json>
 - Mypy daemon: <https://mypy.readthedocs.io/en/latest/mypy_daemon.html>
 - Test-impact-analysis false negatives: <https://github.com/breadMSA/pytest-tia>
 - pytest-testmon limitations: <https://pypi.org/project/pytest-testmon/>
