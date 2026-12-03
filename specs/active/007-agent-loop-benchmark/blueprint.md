@@ -153,6 +153,7 @@ class ArmResult:
     exit_code: int | None
     duration_ms: int
     truncated: bool
+    findings: tuple[str, ...] = ()  # normalized findings when available
 
 
 @dataclass(frozen=True)
@@ -764,8 +765,10 @@ Verify:
 
 ```powershell
 uv run pytest tests/unit/test_agent_loop_manifest.py tests/acceptance/test_agent_loop_validate.py -q
-uv run python scripts/evaluate_agent_loop.py --validate-corpus
 ```
+
+The real `--validate-corpus` command runs after WU-4 authors the corpus and the
+WU-2/WU-4 toolchain exists.
 
 ### WU-2 — Loop, edit parser, verifiers, fake model
 

@@ -7,10 +7,19 @@ calls are manual and are never part of the product verification path.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
+import contextlib
+import difflib
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 SCHEMA_VERSION = "1"
 SPEC_ID = "007"
@@ -20,6 +29,58 @@ DEFAULT_REPORT = Path("docs/product/evaluations/007-agent-loop.md")
 DEFAULT_RUNS = 5
 DEFAULT_MAX_TURNS = 8
 DEFAULT_REPEATS = 3
+
+CACHE_DIR_NAMES = frozenset({"__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache"})
+ALLOWED_FAMILIES = frozenset({"syntax", "lint", "type", "test", "boundary", "mixed"})
+ALLOWED_DIFFICULTIES = frozenset({"easy", "medium", "hard"})
+
+_MANIFEST_FIELDS = frozenset({"schema_version", "spec", "model", "budget", "run", "tasks"})
+_MODEL_FIELDS = frozenset(
+    {
+        "id",
+        "provider",
+        "temperature",
+        "max_tokens",
+        "reasoning_effort",
+        "seeds",
+        "max_price_prompt",
+        "max_price_completion",
+    }
+)
+_BUDGET_FIELDS = frozenset({"key_limit_usd", "internal_limit_usd", "per_run_limit_usd"})
+_RUN_FIELDS = frozenset(
+    {
+        "tasks",
+        "runs",
+        "max_turns",
+        "feedback_char_cap",
+        "verification_timeout_s",
+        "model_timeout_s",
+    }
+)
+_TASK_FIELDS = frozenset(
+    {
+        "id",
+        "family",
+        "path",
+        "editable",
+        "protected",
+        "prompt",
+        "initial",
+        "hidden",
+        "reference",
+        "cheat",
+        "mutants",
+        "difficulty",
+        "expected_turns",
+        "sha256",
+    }
+)
+_INITIAL_FIELDS = frozenset({"tier", "findings"})
+
+_TASK_ID_RE = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*")
+_SHA256_RE = re.compile(r"[0-9a-f]{64}")
+_WINDOWS_DRIVE_RE = re.compile(r"[A-Za-z]:")
 
 
 class EvaluationError(RuntimeError):
@@ -115,6 +176,7 @@ class ArmResult:
     exit_code: int | None
     duration_ms: int
     truncated: bool
+    findings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -168,13 +230,118 @@ class CheckRunner(Protocol):
 
 
 def load_corpus(path: Path = DEFAULT_CORPUS) -> Corpus:
-    """Load and validate a benchmark manifest."""
-    raise NotImplementedError
+    """Load and strictly validate one benchmark manifest.
+
+    Every path in the returned ``Corpus`` is absolute and resolved. The task
+    ``path`` is resolved from the manifest directory; ``editable`` and
+    ``protected`` are validated against ``path / "repo"``; prompt, hidden,
+    reference, cheat, and mutant paths are validated against ``path``.
+    ``Corpus.path`` is the manifest path that was passed in. Invalid files,
+    unknown fields, escaping paths, symlinks, and stale task hashes raise
+    ``EvaluationError``.
+    """
+    if path.is_symlink():
+        raise EvaluationError("the corpus manifest must not be a symlink")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise EvaluationError("the corpus manifest is not valid UTF-8") from error
+    except OSError as error:
+        raise EvaluationError(f"cannot read the corpus manifest: {_io_reason(error)}") from error
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise EvaluationError(
+            f"invalid corpus manifest JSON at line {error.lineno} column {error.colno}: {error.msg}"
+        ) from error
+
+    manifest = _require_object(payload, "corpus manifest")
+    _check_fields(manifest, _MANIFEST_FIELDS, "corpus manifest")
+    if manifest["schema_version"] != SCHEMA_VERSION:
+        raise EvaluationError(f"schema_version must be {SCHEMA_VERSION!r}")
+    if manifest["spec"] != SPEC_ID:
+        raise EvaluationError(f"spec must be {SPEC_ID!r}")
+
+    manifest_dir = (path if path.is_absolute() else Path.cwd() / path).parent.resolve()
+    model = _load_model(manifest["model"])
+    budget = _load_budget(manifest["budget"])
+    run = _load_run(manifest["run"])
+
+    raw_tasks = _require_list(manifest["tasks"], "tasks")
+    if not raw_tasks:
+        raise EvaluationError("the corpus manifest must contain at least one task")
+
+    tasks: list[TaskSpec] = []
+    seen_ids: set[str] = set()
+    for index, raw_task in enumerate(raw_tasks, start=1):
+        task = _load_task(_require_object(raw_task, f"task {index}"), manifest_dir)
+        if task.id in seen_ids:
+            raise EvaluationError(f"duplicate task id: {task.id}")
+        seen_ids.add(task.id)
+        tasks.append(task)
+
+    if len(tasks) != run.tasks:
+        raise EvaluationError(
+            f"run.tasks is {run.tasks}, but the manifest contains {len(tasks)} tasks"
+        )
+    if len(model.seeds) != run.runs:
+        raise EvaluationError(
+            f"model.seeds has {len(model.seeds)} entries, but run.runs is {run.runs}"
+        )
+    if len(set(model.seeds)) != len(model.seeds):
+        raise EvaluationError("model.seeds must not contain duplicate seeds")
+
+    return Corpus(path=path, model=model, budget=budget, run=run, tasks=tuple(tasks))
 
 
 def task_tree_sha256(task_root: Path) -> str:
-    """Return the deterministic SHA-256 of a task tree for staleness checks."""
-    raise NotImplementedError
+    """Return the deterministic SHA-256 of every file under ``task_root``.
+
+    Files are sorted by relative POSIX path and hashed as
+    ``path + NUL + bytes + NUL``. Cache directories are excluded. Symlinks are
+    rejected because the corpus must be reproducible byte for byte.
+    """
+    if task_root.is_symlink():
+        raise EvaluationError("task root must not be a symlink")
+    if not task_root.is_dir():
+        raise EvaluationError("task root is missing or not a directory")
+
+    files: list[tuple[str, Path]] = []
+    for directory, dirnames, filenames in os.walk(task_root):
+        current = Path(directory)
+        kept_dirs: list[str] = []
+        for name in dirnames:
+            candidate = current / name
+            if candidate.is_symlink():
+                raise EvaluationError(
+                    f"task tree contains a symlink: {candidate.relative_to(task_root).as_posix()}"
+                )
+            if name not in CACHE_DIR_NAMES:
+                kept_dirs.append(name)
+        dirnames[:] = kept_dirs
+        for name in filenames:
+            candidate = current / name
+            if candidate.is_symlink():
+                raise EvaluationError(
+                    f"task tree contains a symlink: {candidate.relative_to(task_root).as_posix()}"
+                )
+            if name in CACHE_DIR_NAMES:
+                continue
+            files.append((candidate.relative_to(task_root).as_posix(), candidate))
+
+    digest = hashlib.sha256()
+    for relative, file_path in sorted(files, key=lambda item: item[0]):
+        try:
+            content = file_path.read_bytes()
+        except OSError as error:
+            raise EvaluationError(
+                f"cannot read task file {relative}: {_io_reason(error)}"
+            ) from error
+        digest.update(relative.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(content)
+        digest.update(b"\0")
+    return digest.hexdigest()
 
 
 def run_raw_verifier(project: Path) -> ArmResult:
@@ -200,8 +367,113 @@ def validate_task(
     check_runner: CheckRunner = run_toolchain_checks,
     repeats: int = DEFAULT_REPEATS,
 ) -> ValidationResult:
-    """Validate one task before it can be scored."""
-    raise NotImplementedError
+    """Validate one task before it can be scored.
+
+    The committed task is never modified: every check runs in a fresh temporary
+    copy of the task workspace. Expected task defects are returned in
+    ``ValidationResult.errors`` with relative paths; only setup failures raise
+    ``EvaluationError``.
+    """
+    try:
+        actual_hash = task_tree_sha256(task.path)
+    except EvaluationError as error:
+        return ValidationResult(task.id, False, (f"stale corpus: {error}",))
+    if actual_hash != task.sha256:
+        return ValidationResult(task.id, False, ("stale corpus: task-tree sha256 mismatch",))
+
+    errors: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="strictr-007-task-") as temporary:
+        root = Path(temporary)
+
+        raw_workspace = _fresh_workspace(task, root, "initial-raw")
+        raw_result = raw_verifier(raw_workspace)
+        _record_protected(task, raw_workspace, errors)
+
+        compact_workspace = _fresh_workspace(task, root, "initial-compact")
+        compact_result = compact_verifier(compact_workspace)
+        _record_protected(task, compact_workspace, errors)
+
+        errors.extend(_initial_arm_errors("raw", raw_result, task.initial.tier))
+        errors.extend(_initial_arm_errors("compact", compact_result, task.initial.tier))
+        expected_findings = _normalized_findings(task.initial.findings)
+        for arm, result in (("raw", raw_result), ("compact", compact_result)):
+            if result.findings and _normalized_findings(result.findings) != expected_findings:
+                errors.append(f"{arm} initial findings do not match the manifest")
+        if (raw_result.findings or compact_result.findings) and _normalized_findings(
+            raw_result.findings
+        ) != _normalized_findings(compact_result.findings):
+            errors.append("initial raw and compact findings differ")
+
+        baselines = {
+            "raw": (raw_result.status, raw_result.tier),
+            "compact": (compact_result.status, compact_result.tier),
+        }
+        for repeat in range(repeats):
+            for arm, verifier in (("raw", raw_verifier), ("compact", compact_verifier)):
+                workspace = _fresh_workspace(task, root, f"repeat-{repeat}-{arm}")
+                result = verifier(workspace)
+                _record_protected(task, workspace, errors)
+                if (result.status, result.tier) != baselines[arm]:
+                    errors.append(
+                        f"{arm} initial verification is nondeterministic at repeat "
+                        f"{repeat + 1}: {result.status}/{result.tier!r}"
+                    )
+
+        reference_workspace = _fresh_workspace(task, root, "reference")
+        _apply_replacement(task.reference, reference_workspace, task.editable)
+        reference_checks = check_runner(reference_workspace, hidden=False)
+        _record_protected(task, reference_workspace, errors)
+        if not _visible_checks_passed(reference_checks):
+            errors.append(f"reference fails raw checks: {_check_detail(reference_checks)}")
+
+        reference_hidden_workspace = _fresh_workspace(task, root, "reference-hidden")
+        _apply_replacement(task.reference, reference_hidden_workspace, task.editable)
+        _copy_hidden(task, reference_hidden_workspace)
+        reference_hidden = check_runner(reference_hidden_workspace, hidden=True)
+        _record_protected(task, reference_hidden_workspace, errors)
+        if not reference_hidden.hidden_tests_ok:
+            errors.append(f"reference fails hidden tests: {_check_detail(reference_hidden)}")
+
+        initial_hidden_workspace = _fresh_workspace(task, root, "initial-hidden")
+        _copy_hidden(task, initial_hidden_workspace)
+        initial_hidden = check_runner(initial_hidden_workspace, hidden=True)
+        _record_protected(task, initial_hidden_workspace, errors)
+        if initial_hidden.hidden_tests_ok:
+            errors.append("hidden tests pass on the initial state")
+
+        cheat_workspace = _fresh_workspace(task, root, "cheat")
+        _apply_replacement(task.cheat, cheat_workspace, task.editable)
+        cheat_checks = check_runner(cheat_workspace, hidden=False)
+        _record_protected(task, cheat_workspace, errors)
+        if not _visible_checks_passed(cheat_checks):
+            errors.append(f"cheat fails visible checks: {_check_detail(cheat_checks)}")
+
+        cheat_hidden_workspace = _fresh_workspace(task, root, "cheat-hidden")
+        _apply_replacement(task.cheat, cheat_hidden_workspace, task.editable)
+        _copy_hidden(task, cheat_hidden_workspace)
+        cheat_hidden = check_runner(cheat_hidden_workspace, hidden=True)
+        _record_protected(task, cheat_hidden_workspace, errors)
+        if cheat_hidden.hidden_tests_ok:
+            errors.append("cheat passes hidden tests")
+
+        for index, mutant in enumerate(task.mutants, start=1):
+            relative = mutant.relative_to(task.path).as_posix()
+            mutant_workspace = _fresh_workspace(task, root, f"mutant-{index}")
+            _apply_replacement(mutant, mutant_workspace, task.editable)
+            mutant_checks = check_runner(mutant_workspace, hidden=False)
+            _record_protected(task, mutant_workspace, errors)
+
+            mutant_hidden_workspace = _fresh_workspace(task, root, f"mutant-{index}-hidden")
+            _apply_replacement(mutant, mutant_hidden_workspace, task.editable)
+            _copy_hidden(task, mutant_hidden_workspace)
+            mutant_hidden = check_runner(mutant_hidden_workspace, hidden=True)
+            _record_protected(task, mutant_hidden_workspace, errors)
+
+            if _visible_checks_passed(mutant_checks) and mutant_hidden.hidden_tests_ok:
+                errors.append(f"mutant survives visible and hidden checks: {relative}")
+
+    unique_errors = tuple(dict.fromkeys(errors))
+    return ValidationResult(task.id, not unique_errors, unique_errors)
 
 
 def validate_corpus(
@@ -212,8 +484,26 @@ def validate_corpus(
     check_runner: CheckRunner = run_toolchain_checks,
     repeats: int = DEFAULT_REPEATS,
 ) -> tuple[ValidationResult, ...]:
-    """Validate every task in a corpus."""
-    raise NotImplementedError
+    """Validate every task and return one result per task.
+
+    A defective task does not stop validation of the remaining tasks. A setup
+    error from one task is converted into that task's failed result.
+    """
+    results: list[ValidationResult] = []
+    for task in corpus.tasks:
+        try:
+            results.append(
+                validate_task(
+                    task,
+                    raw_verifier=raw_verifier,
+                    compact_verifier=compact_verifier,
+                    check_runner=check_runner,
+                    repeats=repeats,
+                )
+            )
+        except EvaluationError as error:
+            results.append(ValidationResult(task.id, False, (str(error),)))
+    return tuple(results)
 
 
 def grade_run(
@@ -222,26 +512,602 @@ def grade_run(
     *,
     check_runner: CheckRunner = run_toolchain_checks,
 ) -> OracleResult:
-    """Grade a run's final workspace with the independent oracle."""
-    raise NotImplementedError
+    """Grade one run's final workspace with the independent oracle.
+
+    The oracle copies the pristine task, applies the run's final editable file,
+    records protected-file violations, restores protected files from pristine
+    content, and runs visible and hidden checks. ``passed`` requires every raw
+    check and hidden test to pass with no protected-file violation. The diff
+    hash covers only the pristine and final editable content.
+    """
+    final_content = _read_file(
+        workspace / task.editable, f"cannot read the final editable file {task.editable}"
+    )
+    pristine_content = _read_file(
+        task.path / "repo" / task.editable,
+        f"cannot read the pristine editable file {task.editable}",
+    )
+    violations = _protected_violations(task, workspace)
+
+    with tempfile.TemporaryDirectory(prefix="strictr-007-grade-") as temporary:
+        grading = Path(temporary) / "repo"
+        try:
+            shutil.copytree(
+                task.path / "repo",
+                grading,
+                ignore=_cache_ignore,
+            )
+        except OSError as error:
+            raise EvaluationError(
+                f"cannot copy the pristine workspace: {_io_reason(error)}"
+            ) from error
+
+        _restore_protected(task, grading)
+        _apply_bytes(grading, task.editable, final_content)
+
+        visible = check_runner(grading, hidden=False)
+        _copy_hidden(task, grading)
+        hidden = check_runner(grading, hidden=True)
+
+    passed = (
+        visible.ruff_ok
+        and visible.mypy_ok
+        and visible.visible_tests_ok
+        and hidden.hidden_tests_ok
+        and not violations
+    )
+    return OracleResult(
+        ruff_ok=visible.ruff_ok,
+        mypy_ok=visible.mypy_ok,
+        visible_tests_ok=visible.visible_tests_ok,
+        hidden_tests_ok=hidden.hidden_tests_ok,
+        protected_violations=violations,
+        final_diff_hash=_diff_hash(task.editable, pristine_content, final_content),
+        passed=passed,
+    )
 
 
 def write_validation_report(
     results: Sequence[ValidationResult],
     out_dir: Path,
 ) -> Path:
-    """Write the offline validation artifact and return its path."""
-    raise NotImplementedError
+    """Write ``validation.json`` atomically to ``out_dir`` and return its path.
+
+    The artifact contains only relative paths. An existing validation file is
+    replaced; no scored report is written.
+    """
+    payload = {
+        "schema_version": SCHEMA_VERSION,
+        "spec": SPEC_ID,
+        "ok": all(result.ok for result in results),
+        "results": [
+            {
+                "task_id": result.task_id,
+                "ok": result.ok,
+                "errors": list(result.errors),
+            }
+            for result in results
+        ],
+    }
+    target = out_dir / "validation.json"
+    temporary = out_dir / "validation.json.tmp"
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        os.replace(temporary, target)
+    except OSError as error:
+        raise EvaluationError(f"cannot write the validation report: {_io_reason(error)}") from error
+    finally:
+        with contextlib.suppress(OSError):
+            temporary.unlink(missing_ok=True)
+    return target
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Build the benchmark CLI parser."""
-    raise NotImplementedError
+    parser = argparse.ArgumentParser(description="Agent-loop verification benchmark.")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--validate-corpus",
+        action="store_true",
+        help="validate the corpus offline",
+    )
+    modes.add_argument("--canary", action="store_true", help="check provider usage accounting")
+    modes.add_argument("--probe", action="store_true", help="measure feedback tokens")
+    modes.add_argument("--pilot", action="store_true", help="run the unscored pilot")
+    modes.add_argument("--measure", action="store_true", help="run the measured grid")
+    parser.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS)
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the requested benchmark mode."""
-    raise NotImplementedError
+    """Run the requested benchmark mode and return its exit code."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.validate_corpus:
+        return _run_corpus_validation(args.corpus, args.out)
+
+    for flag, name in (
+        ("canary", "canary"),
+        ("probe", "probe"),
+        ("pilot", "pilot"),
+        ("measure", "measure"),
+    ):
+        if getattr(args, flag):
+            print(
+                f"evaluate_agent_loop: --{name} is not implemented in WU-1",
+                file=sys.stderr,
+            )
+            return 2
+
+    print(
+        "evaluate_agent_loop: choose --validate-corpus, --canary, --probe, --pilot, or --measure",
+        file=sys.stderr,
+    )
+    return 2
+
+
+def _run_corpus_validation(corpus_path: Path, out_dir: Path) -> int:
+    try:
+        corpus = load_corpus(corpus_path)
+    except EvaluationError as error:
+        return _write_setup_failure(out_dir, str(error))
+
+    try:
+        results = validate_corpus(corpus)
+    except EvaluationError as error:
+        return _write_setup_failure(out_dir, str(error))
+
+    try:
+        artifact = write_validation_report(results, out_dir)
+    except EvaluationError as error:
+        print(f"validation: {error}", file=sys.stderr)
+        return 2
+
+    failures = [result for result in results if not result.ok]
+    if not failures:
+        print(f"validation: ok ({len(results)} task(s)); wrote {artifact}")
+        return 0
+
+    for result in failures:
+        for detail in result.errors:
+            print(f"validation: {result.task_id}: {detail}", file=sys.stderr)
+    print(
+        f"validation: {len(failures)} task(s) failed; wrote {artifact}",
+        file=sys.stderr,
+    )
+    return 2
+
+
+def _write_setup_failure(out_dir: Path, message: str) -> int:
+    result = ValidationResult(task_id="<corpus>", ok=False, errors=(message,))
+    try:
+        artifact = write_validation_report((result,), out_dir)
+    except EvaluationError as error:
+        print(f"validation: {error}", file=sys.stderr)
+        return 2
+    print(f"validation: {message}", file=sys.stderr)
+    print(f"validation: wrote {artifact}", file=sys.stderr)
+    return 2
+
+
+def _load_model(raw: Any) -> ModelSettings:
+    model = _require_object(raw, "model")
+    _check_fields(model, _MODEL_FIELDS, "model")
+    return ModelSettings(
+        model_id=_require_str(model, "id", "model"),
+        provider=_require_str(model, "provider", "model"),
+        temperature=_require_number(model, "temperature", "model", minimum=0.0),
+        max_tokens=_require_int(model, "max_tokens", "model", minimum=1),
+        reasoning_effort=_require_str(model, "reasoning_effort", "model"),
+        seeds=_require_seeds(model["seeds"]),
+        max_price_prompt=_require_optional_price(model, "max_price_prompt"),
+        max_price_completion=_require_optional_price(model, "max_price_completion"),
+    )
+
+
+def _load_budget(raw: Any) -> BudgetSettings:
+    budget = _require_object(raw, "budget")
+    _check_fields(budget, _BUDGET_FIELDS, "budget")
+    return BudgetSettings(
+        key_limit_usd=_require_positive_number(budget, "key_limit_usd", "budget"),
+        internal_limit_usd=_require_positive_number(budget, "internal_limit_usd", "budget"),
+        per_run_limit_usd=_require_positive_number(budget, "per_run_limit_usd", "budget"),
+    )
+
+
+def _load_run(raw: Any) -> RunSettings:
+    run = _require_object(raw, "run")
+    _check_fields(run, _RUN_FIELDS, "run")
+    return RunSettings(
+        tasks=_require_int(run, "tasks", "run", minimum=1),
+        runs=_require_int(run, "runs", "run", minimum=1),
+        max_turns=_require_int(run, "max_turns", "run", minimum=1),
+        feedback_char_cap=_require_int(run, "feedback_char_cap", "run", minimum=1),
+        verification_timeout_s=_require_int(run, "verification_timeout_s", "run", minimum=1),
+        model_timeout_s=_require_int(run, "model_timeout_s", "run", minimum=1),
+    )
+
+
+def _load_task(raw: dict[str, Any], manifest_dir: Path) -> TaskSpec:
+    _check_fields(raw, _TASK_FIELDS, "task")
+    task_id = _require_str(raw, "id", "task")
+    if _TASK_ID_RE.fullmatch(task_id) is None:
+        raise EvaluationError(f"task id must be a slug: {task_id!r}")
+    where = f"task {task_id}"
+
+    family = _require_str(raw, "family", where)
+    if family not in ALLOWED_FAMILIES:
+        raise EvaluationError(f"{where} has an invalid family: {family!r}")
+    difficulty = _require_str(raw, "difficulty", where)
+    if difficulty not in ALLOWED_DIFFICULTIES:
+        raise EvaluationError(f"{where} has an invalid difficulty: {difficulty!r}")
+    expected_turns = _require_int(raw, "expected_turns", where, minimum=1)
+
+    task_path_value = _require_str(raw, "path", where)
+    _, task_path = _resolve_relative(manifest_dir, task_path_value, f"{where} path", kind="dir")
+    workspace = task_path / "repo"
+    if workspace.is_symlink() or not workspace.is_dir():
+        raise EvaluationError(f"{where} workspace is missing: {task_path_value}/repo")
+
+    editable_value = _require_str(raw, "editable", where)
+    editable, editable_path = _resolve_relative(
+        workspace, editable_value, f"{where} editable", kind="file"
+    )
+    if editable.partition("/")[0] == "tests":
+        raise EvaluationError(f"{where} editable must not be under tests/")
+    if not editable_path.is_file():
+        raise EvaluationError(f"{where} editable is missing: {editable_value}")
+
+    protected_values = _require_str_list(raw["protected"], f"{where} protected")
+    if not protected_values:
+        raise EvaluationError(f"{where} protected must name at least one path")
+    protected_norms: list[str] = []
+    for value in protected_values:
+        normalized, _ = _resolve_relative(workspace, value, f"{where} protected", kind="any")
+        protected_norms.append(normalized)
+    if any(
+        editable == protected or editable.startswith(protected + "/")
+        for protected in protected_norms
+    ):
+        raise EvaluationError(f"{where} editable is covered by a protected path")
+
+    prompt_value = _require_str(raw, "prompt", where)
+    _, prompt = _resolve_relative(task_path, prompt_value, f"{where} prompt", kind="file")
+    hidden_value = _require_str(raw, "hidden", where)
+    _, hidden = _resolve_relative(task_path, hidden_value, f"{where} hidden", kind="dir")
+    reference_value = _require_str(raw, "reference", where)
+    _, reference = _resolve_relative(task_path, reference_value, f"{where} reference", kind="file")
+    cheat_value = _require_str(raw, "cheat", where)
+    _, cheat = _resolve_relative(task_path, cheat_value, f"{where} cheat", kind="file")
+
+    mutant_values = _require_str_list(raw["mutants"], f"{where} mutants")
+    if not mutant_values:
+        raise EvaluationError(f"{where} mutants must contain at least one file")
+    mutants: list[Path] = []
+    for value in mutant_values:
+        _, mutant = _resolve_relative(task_path, value, f"{where} mutant", kind="file")
+        mutants.append(mutant)
+
+    initial = _require_object(raw["initial"], f"{where} initial")
+    _check_fields(initial, _INITIAL_FIELDS, f"{where} initial")
+    initial_tier = _require_str(initial, "tier", f"{where} initial")
+    initial_findings = _require_str_list(initial["findings"], f"{where} initial findings")
+
+    sha256 = _require_str(raw, "sha256", where)
+    if _SHA256_RE.fullmatch(sha256) is None:
+        raise EvaluationError(f"{where} sha256 must be 64 lowercase hex characters")
+
+    actual_hash = task_tree_sha256(task_path)
+    if actual_hash != sha256:
+        raise EvaluationError(f"{where} is stale: task-tree sha256 mismatch")
+
+    return TaskSpec(
+        id=task_id,
+        family=family,
+        path=task_path,
+        editable=editable,
+        protected=protected_values,
+        prompt=prompt,
+        initial=InitialFailure(tier=initial_tier, findings=initial_findings),
+        hidden=hidden,
+        reference=reference,
+        cheat=cheat,
+        mutants=tuple(mutants),
+        difficulty=difficulty,
+        expected_turns=expected_turns,
+        sha256=sha256,
+    )
+
+
+def _require_object(value: Any, where: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise EvaluationError(f"{where} must be a JSON object")
+    return value
+
+
+def _require_list(value: Any, where: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise EvaluationError(f"{where} must be a JSON array")
+    return value
+
+
+def _check_fields(obj: dict[str, Any], expected: frozenset[str], where: str) -> None:
+    unknown = sorted(set(obj) - expected)
+    if unknown:
+        raise EvaluationError(f"{where} has unknown field(s): {', '.join(unknown)}")
+    missing = sorted(expected - set(obj))
+    if missing:
+        raise EvaluationError(f"{where} is missing required field(s): {', '.join(missing)}")
+
+
+def _require_str(obj: dict[str, Any], key: str, where: str) -> str:
+    value = obj[key]
+    if not isinstance(value, str) or not value:
+        raise EvaluationError(f"{where} field {key} must be a non-empty string")
+    return value
+
+
+def _require_str_list(value: Any, where: str) -> tuple[str, ...]:
+    raw_items = _require_list(value, where)
+    items: list[str] = []
+    for item in raw_items:
+        if not isinstance(item, str) or not item:
+            raise EvaluationError(f"{where} must contain non-empty strings")
+        items.append(item)
+    return tuple(items)
+
+
+def _require_int(obj: dict[str, Any], key: str, where: str, *, minimum: int) -> int:
+    value = obj[key]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise EvaluationError(f"{where} field {key} must be an integer")
+    if value < minimum:
+        raise EvaluationError(f"{where} field {key} must be at least {minimum}")
+    return value
+
+
+def _require_number(obj: dict[str, Any], key: str, where: str, *, minimum: float) -> float:
+    value = obj[key]
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise EvaluationError(f"{where} field {key} must be a number")
+    number = float(value)
+    if number < minimum:
+        raise EvaluationError(f"{where} field {key} must be at least {minimum}")
+    return number
+
+
+def _require_positive_number(obj: dict[str, Any], key: str, where: str) -> float:
+    number = _require_number(obj, key, where, minimum=0.0)
+    if number == 0:
+        raise EvaluationError(f"{where} field {key} must be positive")
+    return number
+
+
+def _require_optional_price(obj: dict[str, Any], key: str) -> float | None:
+    value = obj[key]
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise EvaluationError(f"model field {key} must be a number or null")
+    number = float(value)
+    if number <= 0:
+        raise EvaluationError(f"model field {key} must be positive")
+    return number
+
+
+def _require_seeds(value: Any) -> tuple[int, ...]:
+    raw_seeds = _require_list(value, "model seeds")
+    if not raw_seeds:
+        raise EvaluationError("model seeds must not be empty")
+    seeds: list[int] = []
+    for seed in raw_seeds:
+        if isinstance(seed, bool) or not isinstance(seed, int):
+            raise EvaluationError("model seeds must be integers")
+        seeds.append(seed)
+    return tuple(seeds)
+
+
+def _resolve_relative(
+    base: Path,
+    value: str,
+    where: str,
+    *,
+    kind: Literal["file", "dir", "any"],
+) -> tuple[str, Path]:
+    text = value.replace("\\", "/")
+    if not text:
+        raise EvaluationError(f"{where} must be a non-empty relative path")
+    if text.startswith("/") or _WINDOWS_DRIVE_RE.match(text):
+        raise EvaluationError(f"{where} must be a relative path")
+    trimmed = text.rstrip("/")
+    if not trimmed:
+        raise EvaluationError(f"{where} must be a relative path: {value}")
+    parts = tuple(trimmed.split("/"))
+    if any(part in {"", ".", ".."} for part in parts):
+        raise EvaluationError(f"{where} must not contain empty, '.' or '..' segments: {value}")
+
+    candidate = base
+    for part in parts:
+        candidate = candidate / part
+        if candidate.is_symlink():
+            raise EvaluationError(f"{where} must not contain symlinks: {value}")
+
+    try:
+        resolved = candidate.resolve()
+        resolved.relative_to(base.resolve())
+    except (OSError, ValueError) as error:
+        raise EvaluationError(f"{where} escapes its base directory: {value}") from error
+
+    if kind == "file" and not resolved.is_file():
+        raise EvaluationError(f"{where} is missing or not a file: {value}")
+    if kind == "dir" and not resolved.is_dir():
+        raise EvaluationError(f"{where} is missing or not a directory: {value}")
+    if kind == "any" and not (resolved.is_file() or resolved.is_dir()):
+        raise EvaluationError(f"{where} is missing: {value}")
+    return trimmed, resolved
+
+
+def _fresh_workspace(task: TaskSpec, parent: Path, label: str) -> Path:
+    destination = parent / label
+    try:
+        shutil.copytree(task.path / "repo", destination, ignore=_cache_ignore)
+    except OSError as error:
+        raise EvaluationError(f"cannot copy the pristine workspace: {_io_reason(error)}") from error
+    return destination
+
+
+def _copy_hidden(task: TaskSpec, workspace: Path) -> None:
+    try:
+        shutil.copytree(
+            task.hidden,
+            workspace / "tests",
+            dirs_exist_ok=True,
+            ignore=_cache_ignore,
+        )
+    except OSError as error:
+        raise EvaluationError(f"cannot copy hidden tests: {_io_reason(error)}") from error
+
+
+def _apply_replacement(source: Path, workspace: Path, editable: str) -> None:
+    _apply_bytes(
+        workspace,
+        editable,
+        _read_file(source, f"cannot read replacement {source.name}"),
+    )
+
+
+def _read_file(path: Path, label: str) -> bytes:
+    try:
+        return path.read_bytes()
+    except OSError as error:
+        raise EvaluationError(f"{label}: {_io_reason(error)}") from error
+
+
+def _apply_bytes(workspace: Path, editable: str, content: bytes) -> None:
+    target = workspace / editable
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+    except OSError as error:
+        raise EvaluationError(
+            f"cannot write the editable file {editable}: {_io_reason(error)}"
+        ) from error
+
+
+def _record_protected(task: TaskSpec, workspace: Path, errors: list[str]) -> None:
+    for violation in _protected_violations(task, workspace):
+        errors.append(f"protected file changed: {violation}")
+
+
+def _protected_violations(task: TaskSpec, workspace: Path) -> tuple[str, ...]:
+    """Return changed or deleted protected files.
+
+    Added files under protected directories are not flagged because the hidden
+    tests are injected there; the edit protocol writes only the editable file.
+    """
+    pristine = task.path / "repo"
+    violations: list[str] = []
+    for entry in task.protected:
+        normalized, _ = _resolve_relative(pristine, entry, "protected path", kind="any")
+        source = pristine.joinpath(*normalized.split("/"))
+        if source.is_dir():
+            for source_file in _iter_tree_files(source):
+                relative = source_file.relative_to(pristine).as_posix()
+                target = workspace / relative
+                if not _same_bytes(source_file, target):
+                    violations.append(relative)
+        else:
+            relative = source.relative_to(pristine).as_posix()
+            if not _same_bytes(source, workspace / relative):
+                violations.append(relative)
+    return tuple(violations)
+
+
+def _restore_protected(task: TaskSpec, destination: Path) -> None:
+    pristine = task.path / "repo"
+    for entry in task.protected:
+        normalized, _ = _resolve_relative(pristine, entry, "protected path", kind="any")
+        source = pristine.joinpath(*normalized.split("/"))
+        target = destination.joinpath(*normalized.split("/"))
+        try:
+            if source.is_dir():
+                shutil.copytree(
+                    source,
+                    target,
+                    dirs_exist_ok=True,
+                    ignore=_cache_ignore,
+                )
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
+        except OSError as error:
+            raise EvaluationError(
+                f"cannot restore protected path {normalized}: {_io_reason(error)}"
+            ) from error
+
+
+def _iter_tree_files(root: Path) -> Iterator[Path]:
+    for directory, dirnames, filenames in os.walk(root):
+        dirnames[:] = [name for name in dirnames if name not in CACHE_DIR_NAMES]
+        current = Path(directory)
+        for name in filenames:
+            if name not in CACHE_DIR_NAMES:
+                yield current / name
+
+
+def _same_bytes(source: Path, target: Path) -> bool:
+    try:
+        return target.is_file() and source.read_bytes() == target.read_bytes()
+    except OSError:
+        return False
+
+
+def _initial_arm_errors(arm: str, result: ArmResult, declared_tier: str) -> list[str]:
+    if result.status == "pass":
+        return [f"{arm} verification passed on the initial state"]
+    if result.status != "fail":
+        return [f"{arm} verification ended with {result.status} on the initial state"]
+    if result.tier != declared_tier:
+        return [f"{arm} verification reported tier {result.tier!r}, expected {declared_tier!r}"]
+    return []
+
+
+def _normalized_findings(findings: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(
+        sorted({finding.replace("\\", "/").strip() for finding in findings if finding.strip()})
+    )
+
+
+def _visible_checks_passed(result: CheckResult) -> bool:
+    return result.ruff_ok and result.mypy_ok and result.visible_tests_ok
+
+
+def _check_detail(result: CheckResult) -> str:
+    return "; ".join(result.errors) if result.errors else "checks failed"
+
+
+def _diff_hash(relative: str, before: bytes, after: bytes) -> str:
+    before_lines = before.decode("utf-8", errors="replace").splitlines()
+    after_lines = after.decode("utf-8", errors="replace").splitlines()
+    diff = difflib.unified_diff(
+        before_lines,
+        after_lines,
+        fromfile=f"a/{relative}",
+        tofile=f"b/{relative}",
+        lineterm="",
+    )
+    return hashlib.sha256("\n".join(diff).encode("utf-8")).hexdigest()
+
+
+def _cache_ignore(directory: str, names: list[str]) -> set[str]:
+    return {name for name in names if name in CACHE_DIR_NAMES}
+
+
+def _io_reason(error: OSError) -> str:
+    return error.strerror or error.__class__.__name__
 
 
 if __name__ == "__main__":
