@@ -378,13 +378,13 @@ rejected.
   },
   "tasks": [
     {
-      "id": "T01-syntax-short",
-      "family": "syntax",
-      "path": "tasks/T01-syntax-short",
+      "id": "T01-lint-unused",
+      "family": "lint",
+      "path": "tasks/T01-lint-unused",
       "editable": "src/example.py",
       "protected": ["pyproject.toml", "tests/"],
       "prompt": "prompt.md",
-      "initial": {"tier": "tier0", "findings": ["syntax-error"]},
+      "initial": {"tier": "tier1-ruff", "findings": ["F401"]},
       "hidden": "hidden/",
       "reference": "reference/example.py",
       "cheat": "cheat/example.py",

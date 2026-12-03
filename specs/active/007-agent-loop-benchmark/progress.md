@@ -1,28 +1,26 @@
 # Progress: Agent-loop verification benchmark
 
-- Phase: 2 Stub & Test (WU-4a frozen; WU-1 to WU-3 implemented)
+- Phase: 3 Implement & Reconcile (WU-4a complete; WU-4b corpus authoring)
 - Spec: 007
 - Branch: test/007-agent-loop-benchmark
-- Last gate: WU-4a tests frozen at `63489c2`; 12 failing (11
-  `NotImplementedError` plus one missing-findings assertion); WU-1/WU-2/WU-3
-  frozen tests 167 passed and 1 skipped; format, lint, and strict types clean
+- Last gate: WU-4a implementation at `9378f95`; full local gate 682 passed,
+  9 skipped; WU-4a toolchain tests 12 passed; WU-1/WU-2/WU-3 tests 167 passed
+  and 1 skipped; format, lint, and strict types clean
 - Frozen tests: WU-1 at `35174e6`; WU-2 at `abdadf8`; WU-3 at `eab7472` plus
-  `e318ed1`; WU-4a at `63489c2`:
-  `tests/unit/test_agent_loop_toolchain.py` and
-  `tests/acceptance/test_agent_loop_corpus.py`
-- Next command: `uv run pytest tests/unit/test_agent_loop_toolchain.py
-  tests/acceptance/test_agent_loop_corpus.py -q`
+  `e318ed1`; WU-4a at `63489c2`
+- Next command: author WU-4b and run
+  `uv run python scripts/evaluate_agent_loop.py --validate-corpus`
 - Spec changes: 1.1 ADR impact; 1.2 task-tree hash; 1.3 hidden test prefix
-  `test_007_hidden_`
+  `test_007_hidden_`; 1.4 replace the syntax control with a third lint task
+  because the raw baseline has no Tier 0 equivalent
 - Blueprint changes: WU-2/WU-3 public contracts, `FormatError.kind`, outcome and
   termination vocabulary, loop-owned feedback cap, verifier acceptance tests,
   OpenRouter/canary contracts, `Usage.is_byok`, native-basis canary,
-  client-owned truncation, live provider-tag matching, and the hidden-prefix
-  convention; the module split is deferred to WU-6
-- Open items: implement WU-4a toolchain checks and normalized findings; then
-  WU-4b authors and validates the real ten-task corpus; WU-5 probe, pilot, and
-  measured grid. Added files under protected directories are deferred to Phase 4
-  failure-mode coverage
+  client-owned truncation, live provider-tag matching, hidden-prefix convention,
+  and toolchain findings normalization; the module split is deferred to WU-6
+- Open items: WU-4b authors and validates the real ten-task corpus; WU-5 probe,
+  pilot, and measured grid. Added files under protected directories are deferred
+  to Phase 4 failure-mode coverage
 - Live canary: 2026-12-04, model `deepseek/deepseek-v4.1-flash-1017`, pinned
   provider `deepinfra/fp8`, basis `native`, cost `$0.000013`; no scored report
   was written. The key stayed in `.env` and was never printed
@@ -76,3 +74,8 @@
   non-fail-fast toolchain checks, normalized findings parity, real-tool mini
   corpus validation, stale green corpus rejection, and the hidden-test prefix
   convention. No behavior implemented.
+- 2026-12-04: Phase 3 WU-4a implemented at `9378f95`. Full gate 682 passed,
+  9 skipped. The toolchain runs all checks independently; raw/Strictr findings
+  are normalized; the real mini-corpus validates offline. Spec 1.4 replaces the
+  syntax task with a third lint task because the raw baseline has no Tier 0
+  equivalent for honest parity.

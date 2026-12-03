@@ -82,7 +82,7 @@ the owner supplies `OPENROUTER_API_KEY` in `.env`.
 | Model parameters | `temperature: 0` where supported, run-specific `seed`, `reasoning.effort: "high"`, `max_tokens: 8192`, non-streaming, `allow_fallbacks: false`, `require_parameters: true`, `data_collection: "deny"`, `zdr: true` where supported |
 | Budget | $15 OpenRouter key limit, $12 internal stop, $0.50 per-run guard; expected spend $1-4 |
 | Corpus | 10 committed synthetic tasks, 3-5 files and 100-250 LOC each, one editable file per task; 6 tasks is the minimum if schedule forces a reduction |
-| Task mix | 1 syntax, 2 lint, 2 type, 2 test, 1 boundary/empty-input, 2 mixed cascades; include easy controls and hard multi-tier tasks |
+| Task mix | 3 lint, 2 type, 2 test, 1 boundary/empty-input, 2 mixed cascades; include easy controls and hard multi-tier tasks |
 | Runs | 5 runs per task per arm; 2-task, 1-run pilot excluded from the scored grid |
 | Iteration cap | 8 model turns; report survival at turns 1, 2, 3, 5, and 8, plus a 5-turn sensitivity |
 | Baseline | Raw fail-fast chain with the same workspace and cache lifecycle; caches reset at run start, warm within a run |
@@ -100,9 +100,9 @@ fully offline and stdlib-only.
 
 | ID | Family | Initial failure | Difficulty | Expected turns | Purpose |
 |---|---|---|---|---|---|
-| `T01-syntax-short` | syntax | Tier 0 syntax error | easy | 1 | Control for very short feedback |
-| `T02-lint-unused` | lint | Unused import or stale name | easy | 1 | Control for short ruff output |
-| `T03-lint-default` | lint | Mutable default argument with a real shared-state bug | medium | 1-2 | Lint finding with hidden behavioral coverage |
+| `T01-lint-unused` | lint | Unused import or stale name | easy | 1 | Control for short ruff output |
+| `T02-lint-default` | lint | Mutable default argument with a real shared-state bug | medium | 1-2 | Lint finding with hidden behavioral coverage |
+| `T03-lint-undefined` | lint | Undefined name or wrong argument in a rarely used path | medium | 1-2 | Ruff finding with hidden behavioral coverage |
 | `T04-type-optional` | type | `str \| None` passed to `str` across modules | medium | 2 | Cross-file mypy diagnostic |
 | `T05-type-protocol` | type | Protocol or override signature mismatch | medium | 2-3 | Cross-file type error that runtime tests may miss |
 | `T06-test-boundary` | test | Off-by-one boundary in pricing | easy | 1-2 | Short pytest traceback control |
@@ -110,6 +110,11 @@ fully offline and stdlib-only.
 | `T08-boundary-empty` | boundary | Empty or negative input path unhandled | medium | 2 | Edge-case feedback and hidden tests |
 | `T09-mixed-cascade` | mixed | Ruff failure reveals a mypy failure, then a test failure | hard | 3-5 | Core multi-tier iteration signal |
 | `T10-mixed-multi` | mixed | Wrong default causes several pytest failures and mypy errors | hard | 2-4 | Many findings from one cause; compactness and truncation |
+
+The corpus deliberately excludes a syntax-only task. The raw baseline is
+ruff/mypy/pytest and has no Tier 0 equivalent, so a syntax task cannot have
+honest initial raw/Strictr parity. Tier 0 remains a product feature but is not
+part of this benchmark's ten-task mix.
 
 Task layout:
 
@@ -394,3 +399,4 @@ Remaining implementation questions, resolved in Phase 2:
 | 2026-12-03 | 1.1 | Recorded the ADR impact check: no new ADR required; no contract, dependency, or product module boundary changes | Ge Rui Sen |
 | 2026-12-03 | 1.2 | AC-2 now requires the task-tree SHA-256 to match the manifest; a mismatch is a stale corpus error | Ge Rui Sen |
 | 2026-12-04 | 1.3 | Hidden test files use the `test_007_hidden_` prefix so the toolchain can separate visible and hidden runs | Ge Rui Sen |
+| 2026-12-04 | 1.4 | Replace the syntax control with a third lint task; the raw baseline has no Tier 0 equivalent, so syntax parity is not measurable in this benchmark | Ge Rui Sen |
