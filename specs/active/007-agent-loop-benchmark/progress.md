@@ -1,24 +1,25 @@
 # Progress: Agent-loop verification benchmark
 
-- Phase: 2 Stub & Test (WU-1 frozen)
+- Phase: 3 Implement & Reconcile (WU-1 complete)
 - Spec: 007
 - Branch: test/007-agent-loop-benchmark
-- Last gate: Phase 2 WU-1 tests frozen at `35174e6`; 53 failing and 1 skipped
-  (Windows symlink), all failures `NotImplementedError`; format, lint, and strict
-  types clean
+- Last gate: WU-1 implementation at `ccc6342`; full local gate 556 passed, 9
+  skipped; WU-1 frozen tests 53 passed, 1 skipped (Windows symlink); format,
+  lint, and strict types clean
 - Frozen tests: `tests/unit/test_agent_loop_manifest.py`,
   `tests/unit/test_agent_loop_validation.py`, and
   `tests/acceptance/test_agent_loop_validate.py` at `35174e6`
-- Next command: `uv run pytest tests/unit/test_agent_loop_manifest.py
-  tests/unit/test_agent_loop_validation.py
-  tests/acceptance/test_agent_loop_validate.py -q`
+- Next command: start WU-2 Phase 2 and run
+  `uv run pytest tests/unit/test_agent_loop_loop.py -q` after its frozen tests
+  exist
 - Spec changes: 1.1 records the ADR impact check; 1.2 adds the task-tree hash
   check
-- Open items: implement WU-1 until the frozen tests pass; then WU-2 loop and
-  edit parser. The real ten-task corpus is authored in WU-4. The model slug,
-  provider tag, and price are revalidated before the measured run; the owner
-  supplies `OPENROUTER_API_KEY` in `.env` only after the deterministic harness
-  and offline tests are built
+- Blueprint changes: `ArmResult.findings`; WU-1 verification now defers the real
+  `--validate-corpus` command to WU-4
+- Open items: WU-2 loop, edit parser, raw/Strictr verifiers, and fake model;
+  WU-3 OpenRouter client and canary; WU-4 real ten-task corpus; added files
+  under protected directories are deferred to Phase 4 failure-mode coverage. The
+  owner supplies `OPENROUTER_API_KEY` in `.env` when WU-3 is ready
 
 ## Phase log
 
@@ -37,3 +38,8 @@
   Coverage: AC-1 manifest validation, AC-2 task acceptance, AC-7 oracle
   grading, and AC-11 offline tests. No behavior implemented. The task-tree hash
   check was added as spec revision 1.2.
+- 2026-12-04: Phase 3 WU-1 implemented at `ccc6342`. The loader rejects stale
+  hashes, unsafe paths, symlinks, and malformed manifests; task acceptance
+  covers determinism, reference, hidden tests, cheat, mutants, and protected
+  files; the oracle restores protected files and grades visible plus hidden
+  checks. Full gate green. No model calls or product code changed.
