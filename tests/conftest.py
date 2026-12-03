@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 # Fixture projects contain intentional failures and a hung test; never collect them.
-collect_ignore = ["fixtures/projects"]
+collect_ignore = ["fixtures/projects", "fixtures/bench"]
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

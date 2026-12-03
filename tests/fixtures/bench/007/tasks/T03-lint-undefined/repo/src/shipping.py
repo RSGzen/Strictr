@@ -1,0 +1,15 @@
+"""Shipping cost calculation."""
+
+from __future__ import annotations
+
+from rates import BASE_RATE
+
+
+def shipping_cost(weight_kg: float, express: bool = False) -> float:
+    """Return the shipping cost for a parcel weight in kilograms."""
+    if weight_kg <= 0:
+        raise ValueError("weight must be positive")
+    cost = weight_kg * BASE_RATE
+    if express:
+        cost += weight_kg * express_surcharge
+    return round(cost, 2)
