@@ -1,7 +1,7 @@
 ---
 id: "006"
 title: "Real-repository differential parity"
-status: in-progress
+status: done
 owner: "Ge Rui Sen"
 created: 2026-12-02
 updated: 2026-12-03
@@ -332,3 +332,4 @@ evaluated.
 | 2026-12-02 | 0.2 | Phase 1 spike results: per-repository tool versions, full-run clean baseline, test paths permitted under `--no-tests`, Linux-first corpus, and the seven-entry list | Ge Rui Sen |
 | 2026-12-02 | 1.0 | Phase 4 report measured the seven-entry corpus; clarified that the 5-run minimum applies to the final measurement and smoke runs may use 1; no AC behavior change | Ge Rui Sen |
 | 2026-12-03 | 1.1 | Phase 5 audit remediation: seed count mismatch is exit 2; duplicate multiset equality fixed; AC-7 tier/probe/timeout recording verified; frozen-test and Poetry fixture addendum approved | Ge Rui Sen |
+| 2026-12-03 | 1.2 | Archived after PR #18 merged at `39c5820`; final audit READY and report recorded | Ge Rui Sen |

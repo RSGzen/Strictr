@@ -19,9 +19,9 @@ Versioning once a public release exists.
 - Spec `005-evaluation-harness` is implemented, merged, and archived. The manual
   evaluation harness and first parity/cold-latency report are in place; no
   product behavior changed.
-- Spec `006-real-repository-parity` is in progress. `strictr check --no-tests`
-  records Tier 2 as `skipped` with `disabled_by_user`; the default remains the
-  full test suite.
+- Spec `006-real-repository-parity` is implemented, merged, and archived.
+  `strictr check --no-tests` records Tier 2 as `skipped` with
+  `disabled_by_user`; the default remains the full test suite.
 - Architecture is approved; spec 002 is archived, while
   `docs/architecture/` and `docs/adr/` remain living documents.
 - Product discovery is approved; spec 001 is archived and its durable documents

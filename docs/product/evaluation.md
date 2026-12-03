@@ -279,7 +279,7 @@ Windows. It covers syntax, lint, type, and test failures only.
 
 The first real-repository measurement is in
 [evaluations/006-real-repository-parity.md](evaluations/006-real-repository-parity.md)
-(spec `006`, in progress). It covers seven pinned entries and ten runs per
+(spec `006`, merged and archived). It covers seven pinned entries and ten runs per
 entry on Linux/WSL. It reports zero parity differences, zero false passes, zero
 false positives, and correct 20-diagnostic truncation for a 25-finding seed. It
 covers static tiers only (Tier 0, ruff, mypy); pytest is never executed. Click

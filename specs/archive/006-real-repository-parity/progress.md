@@ -1,10 +1,13 @@
 # Progress: Real-repository differential parity
 
-- Phase: 5 Closeout & Audit (final audit READY; PR and CI pending)
+- Phase: Complete (merged and archived)
 - Spec: 006
-- Branch: feat/006-real-repository-parity
-- Last gate: final Phase 5 audit READY at `7b15664`; full gate 503 passed,
-  8 skipped, 511 collected, traceability ok
+- Branch: docs/006-archive (archive PR); feature branch merged at `39c5820`
+  (PR #18) and deleted on origin
+- PR: #18 https://github.com/RSGzen/Strictr/pull/18 (merged)
+- Archive branch: docs/006-archive; archive PR pending owner review
+- Last gate: final feature gate at `2874505`: 503 passed, 8 skipped,
+  511 collected, traceability ok; archive branch gate pending
 - Frozen tests: `tests/unit/test_static_only.py`,
   `tests/acceptance/test_no_tests.py`, `tests/unit/test_eval_repos.py`,
   `tests/unit/test_eval_repo_failure_modes.py`,
@@ -12,13 +15,12 @@
   format-only reformat at `21cbffb`; Phase 5 test-freeze addendum at `9165e7a`;
   second-re-audit additions at `a03b80d`. The owner approved the addendum and
   the Poetry seed fixture correction on 2026-12-03.
-- Next command: push the branch, open the PR, and verify Linux and Windows CI
-- Spec changes: revision 1.1 records the Phase 5 remediation: seed count
-  mismatch is exit 2, duplicate multiset equality is fixed, and AC-7
-  tier/probe/timeout recording is implemented.
-- Open items: PR/CI; owner approval for the `AGENTS.md` current-phase line;
-  archive after merge; the Windows subset, a mypy plugin case, a 100k-LOC
-  repository, and the agent-loop benchmark remain later work.
+- Next command: merge the archive PR.
+- Spec changes: revision 1.2 archives the spec after PR #18; revision 1.1
+  records the Phase 5 remediation.
+- Open items: no active spec. Follow-ups: Windows real-repository subset,
+  containerized Tier 2 real-suite parity, agent-loop benchmark, mypy plugin and
+  100k-LOC corpus expansion, and the latent Strictr message-root normalization.
 
 ## Phase 5 audit and remediation
 
@@ -228,3 +230,8 @@ Key findings:
 - 2026-12-03: Final read-only Phase 5 audit returned READY with no blockers or
   majors. Full gate at `7b15664`: 503 passed, 8 skipped, 511 collected,
   traceability ok. Minor stale progress text corrected before push/PR.
+- 2026-12-03: PR #18 merged as `39c5820`; local `main` fast-forwarded and the
+  remote feature branch deleted. Created `docs/006-archive`, moved the spec to
+  `specs/archive/006-real-repository-parity/`, set status `done`, recorded the
+  retrospective, and updated README/AGENTS/evaluation/changelog. Archive PR
+  pending owner review.
