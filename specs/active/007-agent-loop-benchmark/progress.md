@@ -3,10 +3,11 @@
 - Phase: 1 Specify & Plan (approved)
 - Spec: 007
 - Branch: test/007-agent-loop-benchmark
-- Last gate: Phase 1 decisions approved by the owner on 2026-12-03; spec and
-  blueprint drafted for the Phase 2 gate
+- Last gate: Phase 1 approved by the owner on 2026-12-03; artifacts committed at
+  `d3b4b6f`
 - Frozen tests: none yet
-- Next command: `uv run pytest --collect-only -q` after Phase 2 stubs exist
+- Next command: `uv run pytest tests/unit/test_agent_loop_manifest.py -q` after
+  the Phase 2 stubs and failing tests exist
 - Spec changes: none
 - Open items: exact ten tasks and hidden tests are authored in Phase 2; model
   slug, provider tag, and price revalidated before the measured run; owner
@@ -23,3 +24,6 @@
   $0.50 per run.
 - 2026-12-03: Drafted `spec.md`, `blueprint.md`, and `progress.md`. No product
   code, tests, fixtures, or dependencies changed.
+- 2026-12-03: Phase 1 artifacts committed at `d3b4b6f`. Phase 2 has not started;
+  the next session writes the annotated stubs, schemas, and failing AC-tagged
+  tests.
