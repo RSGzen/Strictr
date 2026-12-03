@@ -1,27 +1,31 @@
 # Progress: Agent-loop verification benchmark
 
-- Phase: 2 Stub & Test (WU-2 frozen; WU-1 implemented)
+- Phase: 3 Implement & Reconcile (WU-2 complete)
 - Spec: 007
 - Branch: test/007-agent-loop-benchmark
-- Last gate: WU-2 Phase 2 tests frozen at `06bdf7b`; 57 failing and all
-  `NotImplementedError`; WU-1 frozen tests still 53 passed and 1 skipped;
-  format, lint, and strict types clean
-- Frozen tests: WU-1 at `35174e6`; WU-2 at `06bdf7b`:
+- Last gate: WU-2 implementation at `03b8b10`; full local gate 617 passed, 9
+  skipped; WU-2 focused tests 61 passed; WU-1 tests 53 passed and 1 skipped
+  (Windows symlink); format, lint, and strict types clean
+- Frozen tests: WU-1 at `35174e6`; WU-2 at `abdadf8` (the `06bdf7b` freeze was
+  strengthened after review: the cap test used an unreachable cap and the
+  false-pass test used a hidden-only failure). WU-2 test files:
   `tests/unit/test_agent_loop_loop.py`,
   `tests/acceptance/test_agent_loop_offline_run.py`, and
   `tests/acceptance/test_agent_loop_verifiers.py`
-- Next command: `uv run pytest tests/unit/test_agent_loop_loop.py
-  tests/acceptance/test_agent_loop_offline_run.py
-  tests/acceptance/test_agent_loop_verifiers.py -q`
+- Next command: start WU-3 Phase 2 and run
+  `uv run pytest tests/unit/test_agent_loop_model.py tests/unit/test_agent_loop_accounting.py -q`
+  after its frozen tests exist
 - Spec changes: 1.1 records the ADR impact check; 1.2 adds the task-tree hash
   check
-- Blueprint changes: WU-2 public contracts, outcome/termination vocabulary,
-  loop-owned feedback cap, verifier acceptance tests, and WU-1 verification
-  deferring the real `--validate-corpus` command to WU-4
-- Open items: implement WU-2 until the frozen tests pass; then WU-3 OpenRouter
-  client and canary; WU-4 real ten-task corpus; added files under protected
-  directories are deferred to Phase 4 failure-mode coverage. The owner supplies
-  `OPENROUTER_API_KEY` in `.env` when WU-3 is ready
+- Blueprint changes: WU-2 public contracts, `FormatError.kind`, outcome and
+  termination vocabulary, loop-owned feedback cap, verifier acceptance tests,
+  and a recorded deferral of the 1,804-line module split to WU-6
+- Open items: WU-3 OpenRouter client, `.env` loader, accounting, and canary;
+  WU-4 real ten-task corpus and `run_toolchain_checks`; WU-2 verifiers leave
+  `findings` empty, so WU-4 must populate normalized findings before the initial
+  parity check can be honest. Added files under protected directories are
+  deferred to Phase 4 failure-mode coverage. The owner supplies
+  `OPENROUTER_API_KEY` in `.env` when the canary is run
 
 ## Phase log
 
@@ -49,3 +53,10 @@
   Contracts added for edit/give-up/format results, turn and run records, prompt
   building, atomic writes, feedback capping, and the agent loop. Real-tool
   verifier acceptance tests use temporary projects. No behavior implemented.
+- 2026-12-04: WU-2 freeze addendum at `abdadf8`. The cap test now uses
+  `feedback_char_cap=100`; the false-pass test fails every oracle check; four
+  verifier cases were added. The corrections strengthen the tests and were
+  reviewed before the implementation commit.
+- 2026-12-04: Phase 3 WU-2 implemented at `03b8b10`. Full gate 617 passed,
+  9 skipped. `run_toolchain_checks` and normalized findings remain WU-4 work;
+  the module split is deferred to WU-6.

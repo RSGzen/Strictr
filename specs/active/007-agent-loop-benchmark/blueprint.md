@@ -97,6 +97,10 @@ without changing them.
 
 If the module exceeds roughly 1,200 lines during implementation, split pure
 helpers into `scripts/agent_loop/` submodules. Do not split speculatively.
+The WU-2 module is 1,804 lines. The split is deferred to WU-6/Phase 4 because
+the frozen atomic-writer test monkeypatches `scripts.evaluate_agent_loop.os.replace`;
+moving that helper would change the frozen test contract. Revisit before the
+report and OpenRouter code land.
 
 ## Public contracts
 
@@ -202,6 +206,7 @@ class GiveUp:
 @dataclass(frozen=True)
 class FormatError:
     message: str
+    kind: Literal["format", "rejected"] = "format"
 
 
 @dataclass(frozen=True)
