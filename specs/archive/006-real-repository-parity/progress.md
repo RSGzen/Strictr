@@ -6,8 +6,8 @@
   (PR #18) and deleted on origin
 - PR: #18 https://github.com/RSGzen/Strictr/pull/18 (merged)
 - Archive branch: docs/006-archive; archive PR pending owner review
-- Last gate: final feature gate at `2874505`: 503 passed, 8 skipped,
-  511 collected, traceability ok; archive branch gate pending
+- Last gate: archive branch at `2dedd5a`: 503 passed, 8 skipped, 511 collected,
+  traceability ok
 - Frozen tests: `tests/unit/test_static_only.py`,
   `tests/acceptance/test_no_tests.py`, `tests/unit/test_eval_repos.py`,
   `tests/unit/test_eval_repo_failure_modes.py`,
@@ -233,5 +233,6 @@ Key findings:
 - 2026-12-03: PR #18 merged as `39c5820`; local `main` fast-forwarded and the
   remote feature branch deleted. Created `docs/006-archive`, moved the spec to
   `specs/archive/006-real-repository-parity/`, set status `done`, recorded the
-  retrospective, and updated README/AGENTS/evaluation/changelog. Archive PR
-  pending owner review.
+  retrospective, and updated README/AGENTS/evaluation/changelog. Archive branch
+  gate at `2dedd5a`: 503 passed, 8 skipped, 511 collected, traceability ok.
+  Archive PR pending owner review.
