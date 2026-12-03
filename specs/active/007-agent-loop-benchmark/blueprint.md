@@ -360,7 +360,7 @@ rejected.
     "id": "deepseek/deepseek-v4.1-flash-1017",
     "provider": "deepinfra/fp8",
     "temperature": 0.0,
-    "max_tokens": 8192,
+    "max_tokens": 16384,
     "reasoning_effort": "high",
     "seeds": [1001, 1002, 1003, 1004, 1005],
     "max_price_prompt": 0.12,
@@ -674,7 +674,7 @@ False-pass taxonomy:
   "messages": [...],
   "temperature": 0.0,
   "seed": 1001,
-  "max_tokens": 8192,
+  "max_tokens": 16384,
   "reasoning": {"effort": "high"},
   "stream": false,
   "provider": {

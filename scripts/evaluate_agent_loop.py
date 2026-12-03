@@ -2773,6 +2773,7 @@ def run_measure(
     budgeted = _BudgetedClient(client, tracker)
     records: list[dict[str, Any]] = []
     results: list[RunResult] = []
+    invalid_runs: list[dict[str, Any]] = []
     for task_index, task in enumerate(selected):
         for run_index in range(runs_used):
             seed = settings.seeds[run_index % len(settings.seeds)]
@@ -2781,22 +2782,41 @@ def run_measure(
             )
             for arm in arms:
                 tracker.start_run()
-                result = run_agent_loop(
-                    task,
-                    model=budgeted,
-                    seed=seed,
-                    settings=settings,
-                    raw_verifier=raw_verifier,
-                    compact_verifier=compact_verifier,
-                    check_runner=check_runner,
-                    arm=arm,
-                    max_turns=corpus.run.max_turns,
-                    feedback_char_cap=corpus.run.feedback_char_cap,
-                )
+                try:
+                    result = run_agent_loop(
+                        task,
+                        model=budgeted,
+                        seed=seed,
+                        settings=settings,
+                        raw_verifier=raw_verifier,
+                        compact_verifier=compact_verifier,
+                        check_runner=check_runner,
+                        arm=arm,
+                        max_turns=corpus.run.max_turns,
+                        feedback_char_cap=corpus.run.feedback_char_cap,
+                    )
+                except EvaluationError as error:
+                    message = str(error)
+                    if (
+                        "truncated" not in message.lower()
+                        and "content is empty" not in message.lower()
+                    ):
+                        raise
+                    invalid_runs.append(
+                        {
+                            "task_id": task.id,
+                            "arm": arm,
+                            "run_index": run_index,
+                            "seed": seed,
+                            "kind": "invalid_run",
+                            "detail": message,
+                        }
+                    )
+                    continue
                 results.append(result)
                 records.append(run_record(result, run_index=run_index))
     del out_dir
-    return _build_report_document(
+    document = _build_report_document(
         corpus,
         selected,
         records,
@@ -2811,6 +2831,16 @@ def run_measure(
         budget_usd=tracker.total_cost_usd,
         generated_at=_now_iso(now),
     )
+    if invalid_runs:
+        document["valid"] = False
+        document["incomplete"] = True
+        summary = document.get("summary")
+        if isinstance(summary, dict):
+            summary["invalid_runs"] = len(invalid_runs)
+        failures = document.get("failures")
+        if isinstance(failures, list):
+            failures.extend(invalid_runs)
+    return document
 
 
 def _run_probe(

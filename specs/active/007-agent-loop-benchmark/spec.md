@@ -79,7 +79,7 @@ the owner supplies `OPENROUTER_API_KEY` in `.env`.
 | Decision | Frozen choice |
 |---|---|
 | Primary model | `deepseek/deepseek-v4.1-flash-1017` pinned to the `deepinfra/fp8` endpoint; exact slug, provider tag, and price MUST be revalidated against OpenRouter before the measured run |
-| Model parameters | `temperature: 0` where supported, run-specific `seed`, `reasoning.effort: "high"`, `max_tokens: 8192`, non-streaming, `allow_fallbacks: false`, `require_parameters: true`, `data_collection: "deny"`, `zdr: true` where supported |
+| Model parameters | `temperature: 0` where supported, run-specific `seed`, `reasoning.effort: "high"`, `max_tokens: 16384`, non-streaming, `allow_fallbacks: false`, `require_parameters: true`, `data_collection: "deny"`, `zdr: true` where supported |
 | Budget | $15 OpenRouter key limit, $12 internal stop, $0.50 per-run guard; expected spend $1-4 |
 | Corpus | 10 committed synthetic tasks, 3-5 files and 100-250 LOC each, one editable file per task; 6 tasks is the minimum if schedule forces a reduction |
 | Task mix | 3 lint, 2 type, 2 test, 1 boundary/empty-input, 2 mixed cascades; include easy controls and hard multi-tier tasks |
@@ -400,3 +400,4 @@ Remaining implementation questions, resolved in Phase 2:
 | 2026-12-03 | 1.2 | AC-2 now requires the task-tree SHA-256 to match the manifest; a mismatch is a stale corpus error | Ge Rui Sen |
 | 2026-12-04 | 1.3 | Hidden test files use the `test_007_hidden_` prefix so the toolchain can separate visible and hidden runs | Ge Rui Sen |
 | 2026-12-04 | 1.4 | Replace the syntax control with a third lint task; the raw baseline has no Tier 0 equivalent, so syntax parity is not measurable in this benchmark | Ge Rui Sen |
+| 2026-12-04 | 1.5 | Raise `max_tokens` to 16384 after a live measured run truncated at 8192; a truncated run is recorded as invalid and does not abort the grid | Ge Rui Sen |
