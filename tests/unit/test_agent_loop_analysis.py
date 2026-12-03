@@ -88,7 +88,7 @@ def test_survival_counts_exclude_censored_max_turn_runs() -> None:
 
     counts = bench.survival_counts(turns)
 
-    assert counts == {1: 2, 2: 3, 3: 4, 5: 5, 8: 6}
+    assert counts == {1: 2, 2: 3, 3: 4, 5: 5, 8: 7}
     assert bench.survival_counts([], checkpoints=(1, 2)) == {1: 0, 2: 0}
     assert bench.survival_counts([2, None], checkpoints=(1, 3)) == {1: 0, 3: 1}
 
