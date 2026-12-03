@@ -2280,11 +2280,11 @@ def run_record(result: RunResult, *, run_index: int) -> dict[str, Any]:
         "status": result.status,
         "resolved": result.status == "resolved",
         "termination_reason": result.termination_reason,
-        "prompt_tokens": _sum_optional([usage.prompt_tokens for usage in usages]),
-        "completion_tokens": _sum_optional([usage.completion_tokens for usage in usages]),
-        "total_tokens": _sum_optional([usage.total_tokens for usage in usages]),
-        "cached_tokens": _sum_optional([usage.cached_tokens for usage in usages]),
-        "reasoning_tokens": _sum_optional([usage.reasoning_tokens for usage in usages]),
+        "prompt_tokens": _sum_optional_int([usage.prompt_tokens for usage in usages]),
+        "completion_tokens": _sum_optional_int([usage.completion_tokens for usage in usages]),
+        "total_tokens": _sum_optional_int([usage.total_tokens for usage in usages]),
+        "cached_tokens": _sum_optional_int([usage.cached_tokens for usage in usages]),
+        "reasoning_tokens": _sum_optional_int([usage.reasoning_tokens for usage in usages]),
         "cost_usd": _sum_optional([usage.cost_usd for usage in usages]),
         "feedback_characters": len(feedback),
         "feedback_sha256": hashlib.sha256(feedback.encode("utf-8")).hexdigest(),
@@ -2973,6 +2973,13 @@ def _sum_optional(values: Sequence[float | None]) -> float | None:
     return total
 
 
+def _sum_optional_int(values: Sequence[int | None]) -> int | None:
+    """Sum integer token counts without turning them into floats."""
+    if not values or any(value is None for value in values):
+        return None
+    return sum(value for value in values if value is not None)
+
+
 def _selected_tasks(corpus: Corpus, limit: int | None, mode: str) -> list[TaskSpec]:
     """Return the requested prefix of the manifest's tasks."""
     if limit is None:
@@ -3274,9 +3281,10 @@ def _build_report_document(
     for task in selected:
         task_runs = [record for record in records if record.get("task_id") == task.id]
         if task_runs:
-            task_summaries.append(
-                summarize_task(task.id, task_runs, max_turns=corpus.run.max_turns)
-            )
+            summary = summarize_task(task.id, task_runs, max_turns=corpus.run.max_turns)
+            summary["family"] = task.family
+            summary["difficulty"] = task.difficulty
+            task_summaries.append(summary)
     tool_false_passes = sum(
         1 for result in results if result.termination_reason == "green" and not result.oracle.passed
     )
