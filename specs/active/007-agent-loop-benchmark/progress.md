@@ -1,11 +1,12 @@
 # Progress: Agent-loop verification benchmark
 
-- Phase: 3 Implement & Reconcile (WU-5 implemented; measured grid running)
+- Phase: 3 Implement & Reconcile (WU-5 implemented; measured grid restarted)
 - Spec: 007
 - Branch: test/007-agent-loop-benchmark
 - Last gate: WU-5 implementation at `f3a228c`, survival correction `d09f4fc`,
-  metrics fix `20cbdf4`; WU-5 tests 47 passed; full gate 729 passed and 9
-  skipped; probe 30 samples; pilot 4/4 resolved, 0 false passes
+  metrics fix `20cbdf4`, truncation hardening `fc022a6`; WU-5 tests 47 passed;
+  full gate 729 passed and 9 skipped before the hardening; probe 30 samples;
+  pilot 4/4 resolved, 0 false passes; corpus validation green with the 16k cap
 - Frozen tests: WU-1 at `35174e6`; WU-2 at `abdadf8`; WU-3 at `eab7472` plus
   `e318ed1`; WU-4a at `63489c2`; WU-5 at `8a968fd` plus `d09f4fc`
 - Next command: wait for `--measure`; inspect `build/eval/007/report.json` and
@@ -95,5 +96,9 @@
   correction is `d09f4fc`. Full gate 729 passed, 9 skipped. The probe completed
   30 samples and the pilot resolved 4/4 runs with no false passes. A pilot
   exposed float token sums in task aggregation; fixed at `20cbdf4` by keeping
-  token sums integral and attaching family/difficulty. The measured grid is
-  running in the background.
+  token sums integral and attaching family/difficulty.
+- 2026-12-04: The first live measured grid aborted on a model response
+  truncated at 8192 tokens and wrote no report. Fixed at `fc022a6`: the cap is
+  16384 (spec 1.5), a truncated run is recorded as invalid, and the grid
+  continues instead of discarding all 100 runs. Corpus validation remains green.
+  The measured grid restarted in the background.
