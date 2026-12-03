@@ -1,16 +1,16 @@
 # Progress: Agent-loop verification benchmark
 
-- Phase: 2 Stub & Test (WU-5 frozen; WU-1 to WU-4 implemented)
+- Phase: 3 Implement & Reconcile (WU-5 implemented; measured grid running)
 - Spec: 007
 - Branch: test/007-agent-loop-benchmark
-- Last gate: WU-5 tests frozen at `8a968fd`; 47 failing and all
-  `NotImplementedError`; WU-1 to WU-4 frozen tests 179 passed and 1 skipped;
-  format, lint, and strict types clean
+- Last gate: WU-5 implementation at `f3a228c`, survival correction `d09f4fc`,
+  metrics fix `20cbdf4`; WU-5 tests 47 passed; full gate 729 passed and 9
+  skipped; probe 30 samples; pilot 4/4 resolved, 0 false passes
 - Frozen tests: WU-1 at `35174e6`; WU-2 at `abdadf8`; WU-3 at `eab7472` plus
-  `e318ed1`; WU-4a at `63489c2`; WU-5 at `8a968fd`
-- Next command: `uv run pytest tests/unit/test_agent_loop_analysis.py
-  tests/unit/test_agent_loop_report.py tests/unit/test_agent_loop_probe.py
-  tests/acceptance/test_agent_loop_measure.py -q`
+  `e318ed1`; WU-4a at `63489c2`; WU-5 at `8a968fd` plus `d09f4fc`
+- Next command: wait for `--measure`; inspect `build/eval/007/report.json` and
+  `docs/product/evaluations/007-agent-loop.md`; then run the full gate and
+  Phase 5 audit
 - Spec changes: 1.1 ADR impact; 1.2 task-tree hash; 1.3 hidden test prefix
   `test_007_hidden_`; 1.4 replace the syntax control with a third lint task
   because the raw baseline has no Tier 0 equivalent
@@ -23,9 +23,8 @@
 - Corpus: ten tasks, 3 lint / 2 type / 2 test / 1 boundary / 2 mixed; each has
   visible and hidden tests, reference, cheat, and three mutants; initial
   findings are derived from the real raw arm
-- Open items: implement WU-5; run the live probe, pilot, and measured grid;
-  commit the evaluation report; added files under protected directories are
-  deferred to Phase 4 failure-mode coverage
+- Open items: measured grid result and committed evaluation report; added files
+  under protected directories are deferred to Phase 4 failure-mode coverage
 - Live canary: 2026-12-04, model `deepseek/deepseek-v4.1-flash-1017`, pinned
   provider `deepinfra/fp8`, basis `native`, cost `$0.000013`; no scored report
   was written. The key stayed in `.env` and was never printed
@@ -92,3 +91,9 @@
   grid, analysis, report, redaction, and exit codes. All 47 fail with
   `NotImplementedError`; no behavior implemented. The spec is authoritative on
   tool false passes: the report records them and the process exits 1.
+- 2026-12-04: Phase 3 WU-5 implemented at `f3a228c`; the survival expectation
+  correction is `d09f4fc`. Full gate 729 passed, 9 skipped. The probe completed
+  30 samples and the pilot resolved 4/4 runs with no false passes. A pilot
+  exposed float token sums in task aggregation; fixed at `20cbdf4` by keeping
+  token sums integral and attaching family/difficulty. The measured grid is
+  running in the background.
