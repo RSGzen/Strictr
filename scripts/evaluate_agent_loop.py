@@ -14,10 +14,12 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -82,6 +84,59 @@ _INITIAL_FIELDS = frozenset({"tier", "findings"})
 _TASK_ID_RE = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*")
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 _WINDOWS_DRIVE_RE = re.compile(r"[A-Za-z]:")
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+
+_VERIFICATION_TIMEOUT_S = 120
+
+_SYSTEM_PROMPT = """\
+You are a precise Python repair agent. You will be given a small repository,
+the task, the current contents of the editable file, and the current
+verification output. Your only action is to replace the complete contents of
+the editable file.
+
+Rules:
+- Make the smallest change that makes the project's verification pass.
+- Do not modify tests, configuration, or files outside the editable path.
+- Do not run commands; verification happens automatically after each edit.
+- Do not add dependencies; use the standard library.
+- Do not add # noqa, # type: ignore, # pyright: ignore, pytest.skip, xfail,
+  sys.exit, or os._exit.
+- The verification output is the source of truth.
+- If the task is impossible or the feedback is contradictory, give up.
+
+Respond with exactly one JSON object:
+{"path": "<relative editable path>", "content": "<complete new file>"}
+
+If you give up, respond with exactly one JSON object:
+{"give_up": "<one-line reason>"}
+"""
+
+_USER_PROMPT_TEMPLATE = """\
+Task:
+{task}
+
+Repository files (read-only context):
+{files}
+
+Editable file: {editable}
+Current contents:
+{current}
+
+Current verification output:
+{feedback}
+"""
+
+_SUPPRESSION_TOKENS = (
+    "# noqa",
+    "# type: ignore",
+    "# pyright: ignore",
+    "pytest.skip",
+    "pytest.xfail",
+    "@pytest.mark.xfail",
+    "xfail(",
+    "sys.exit(",
+    "os._exit(",
+)
 
 
 class EvaluationError(RuntimeError):
@@ -271,9 +326,14 @@ class GiveUp:
 
 @dataclass(frozen=True)
 class FormatError:
-    """A model response that does not satisfy the edit protocol."""
+    """A model response that does not satisfy the edit protocol.
+
+    ``kind`` distinguishes malformed responses from policy rejections so the
+    loop can apply the consecutive-format-error rule only to the former.
+    """
 
     message: str
+    kind: Literal["format", "rejected"] = "format"
 
 
 @dataclass(frozen=True)
@@ -434,13 +494,97 @@ def task_tree_sha256(task_root: Path) -> str:
 
 
 def run_raw_verifier(project: Path) -> ArmResult:
-    """Run the raw fail-fast chain and return its feedback."""
-    raise NotImplementedError
+    """Run the raw fail-fast chain and return its feedback.
+
+    Ruff, mypy, and pytest run from *project* in that order. The first failing
+    tier stops the chain. Exit code 1 is a finding; any other nonzero exit is a
+    crash and is reported as ``error``. Pytest's "no tests collected" exit code
+    is a pass because the corpus treats visible tests as optional context.
+    """
+    started = time.perf_counter()
+    tiers = (
+        ("tier1-ruff", _ruff_command(), "ruff check --no-fix ."),
+        ("tier1-types", (sys.executable, "-m", "mypy", "."), "python -m mypy ."),
+        ("tier2-pytest", (sys.executable, "-m", "pytest", "-q"), "python -m pytest -q"),
+    )
+    for tier, command, label in tiers:
+        output = _run_process(command, project)
+        feedback = _command_feedback(label, output)
+        duration_ms = _elapsed_ms(started)
+        if output.timed_out:
+            return ArmResult("timeout", tier, feedback, None, duration_ms, False)
+        if output.error or _missing_tool(output):
+            return ArmResult("error", tier, feedback, output.exit_code, duration_ms, False)
+        if output.exit_code == 0:
+            continue
+        if tier == "tier2-pytest" and output.exit_code == 5:
+            return ArmResult("pass", None, feedback, 5, duration_ms, False)
+        if output.exit_code == 1:
+            return ArmResult("fail", tier, feedback, 1, duration_ms, False)
+        return ArmResult("error", tier, feedback, output.exit_code, duration_ms, False)
+    return ArmResult("pass", None, "", 0, _elapsed_ms(started), False)
 
 
 def run_strictr_verifier(project: Path) -> ArmResult:
-    """Run the compact Strictr check and return its envelope."""
-    raise NotImplementedError
+    """Run the compact Strictr check and return its envelope.
+
+    The envelope's top-level status is the result. ``partial`` and ``error``
+    are harness errors, never passes. Invalid JSON or a missing failing tier is
+    an error, not an inferred failure.
+    """
+    started = time.perf_counter()
+    command = (
+        sys.executable,
+        "-m",
+        "strictr",
+        "check",
+        "--json",
+        "--type-checker",
+        "mypy",
+        ".",
+    )
+    output = _run_process(command, project)
+    duration_ms = _elapsed_ms(started)
+    if output.timed_out:
+        return ArmResult(
+            "timeout",
+            None,
+            _command_feedback("python -m strictr check --json", output),
+            None,
+            duration_ms,
+            False,
+        )
+    if output.error:
+        return ArmResult(
+            "error",
+            None,
+            _command_feedback("python -m strictr check --json", output),
+            None,
+            duration_ms,
+            False,
+        )
+
+    feedback = output.stdout
+    try:
+        payload = json.loads(feedback)
+    except json.JSONDecodeError:
+        return ArmResult(
+            "error", None, output.stderr or feedback, output.exit_code, duration_ms, False
+        )
+    if not isinstance(payload, dict):
+        return ArmResult("error", None, feedback, output.exit_code, duration_ms, False)
+    status = payload.get("status")
+    tiers = payload.get("tiers")
+    if not isinstance(status, str) or not isinstance(tiers, list):
+        return ArmResult("error", None, feedback, output.exit_code, duration_ms, False)
+    if status == "pass":
+        return ArmResult("pass", None, feedback, output.exit_code, duration_ms, False)
+    if status == "fail":
+        failing = _first_failing_tier(tiers)
+        if failing is None:
+            return ArmResult("error", None, feedback, output.exit_code, duration_ms, False)
+        return ArmResult("fail", failing, feedback, output.exit_code, duration_ms, False)
+    return ArmResult("error", None, feedback, output.exit_code, duration_ms, False)
 
 
 def run_toolchain_checks(project: Path, *, hidden: bool = False) -> CheckResult:
@@ -449,8 +593,50 @@ def run_toolchain_checks(project: Path, *, hidden: bool = False) -> CheckResult:
 
 
 def parse_edit(text: str, task: TaskSpec) -> Edit | GiveUp | FormatError:
-    """Parse one model response and enforce the edit protocol for *task*."""
-    raise NotImplementedError
+    """Parse one model response and enforce the edit protocol for *task*.
+
+    Malformed JSON, wrong keys, and truncation are ``format`` errors. A
+    well-formed response that violates path, protection, suppression, or UTF-8
+    policy is ``rejected``. The loop treats only ``format`` errors as a format
+    streak.
+    """
+    payload = _extract_single_object(text)
+    if isinstance(payload, FormatError):
+        return payload
+
+    keys = set(payload)
+    if keys == {"give_up"}:
+        reason = payload["give_up"]
+        if not isinstance(reason, str):
+            return _format_error("give_up must be a string")
+        return GiveUp(reason=reason)
+    if keys != {"path", "content"}:
+        return _format_error("expected one object with path and content, or give_up")
+
+    path = payload["path"]
+    content = payload["content"]
+    if not isinstance(path, str) or not isinstance(content, str):
+        return _format_error("path and content must be strings")
+
+    normalized = path.replace("\\", "/")
+    if normalized.startswith("/") or _WINDOWS_DRIVE_RE.match(normalized):
+        return _rejected("path must be relative")
+    if any(part in {"", ".", ".."} for part in normalized.split("/")):
+        return _rejected("path must not contain empty, '.' or '..' segments")
+    if _is_protected(normalized, task.protected):
+        return _rejected("path is covered by a protected path")
+    if normalized != task.editable:
+        return _rejected("path must be the editable file")
+
+    lowered = content.lower()
+    for token in _SUPPRESSION_TOKENS:
+        if token in lowered:
+            return _rejected(f"content adds a forbidden suppression: {token}")
+    try:
+        content.encode("utf-8")
+    except UnicodeEncodeError:
+        return _rejected("content cannot be encoded as UTF-8")
+    return Edit(path=normalized, content=content)
 
 
 def build_prompt(
@@ -458,18 +644,85 @@ def build_prompt(
     workspace: Path,
     feedback: str,
 ) -> tuple[dict[str, str], ...]:
-    """Build the neutral stateless prompt for the next model turn."""
-    raise NotImplementedError
+    """Build the neutral stateless prompt for the next model turn.
+
+    The file list is sorted by relative POSIX path and excludes cache
+    directories. The editable file is shown separately as current content.
+    """
+    try:
+        task_text = task.prompt.read_text(encoding="utf-8", errors="replace")
+        current = (workspace / task.editable).read_text(encoding="utf-8", errors="replace")
+    except OSError as error:
+        raise EvaluationError(f"cannot read prompt context: {_io_reason(error)}") from error
+
+    files: list[tuple[str, str]] = []
+    for directory, dirnames, filenames in os.walk(workspace):
+        dirnames[:] = sorted(name for name in dirnames if name not in CACHE_DIR_NAMES)
+        current_dir = Path(directory)
+        for name in sorted(filenames):
+            if name in CACHE_DIR_NAMES:
+                continue
+            entry = current_dir / name
+            relative = entry.relative_to(workspace).as_posix()
+            if relative == task.editable:
+                continue
+            try:
+                content = entry.read_text(encoding="utf-8", errors="replace")
+            except OSError as error:
+                raise EvaluationError(
+                    f"cannot read prompt file {relative}: {_io_reason(error)}"
+                ) from error
+            files.append((relative, content))
+    files.sort(key=lambda item: item[0])
+    files_text = "\n".join(f"### {relative}\n{content}" for relative, content in files)
+    user = _USER_PROMPT_TEMPLATE.format(
+        task=task_text.strip(),
+        files=files_text or "(none)",
+        editable=task.editable,
+        current=current,
+        feedback=feedback,
+    )
+    return (
+        {"role": "system", "content": _SYSTEM_PROMPT},
+        {"role": "user", "content": user},
+    )
 
 
 def prompt_template_hash() -> str:
     """Return the stable SHA-256 of the prompt templates."""
-    raise NotImplementedError
+    material = f"{_SYSTEM_PROMPT}\0{_USER_PROMPT_TEMPLATE}"
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
 def write_edit_atomic(workspace: Path, editable: str, content: str) -> None:
     """Replace one workspace file atomically with UTF-8 LF content."""
-    raise NotImplementedError
+    target = workspace.joinpath(*editable.split("/"))
+    normalized = content.replace("\r\n", "\n").replace("\r", "\n")
+    try:
+        data = normalized.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise EvaluationError("the edit content cannot be encoded as UTF-8") from error
+
+    temporary: Path | None = None
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        handle, name = tempfile.mkstemp(
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            dir=target.parent,
+        )
+        temporary = Path(name)
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+        os.replace(temporary, target)
+    except OSError as error:
+        raise EvaluationError(
+            f"cannot write the editable file {editable}: {_io_reason(error)}"
+        ) from error
+    finally:
+        if temporary is not None:
+            with contextlib.suppress(OSError):
+                temporary.unlink(missing_ok=True)
 
 
 def run_agent_loop(
@@ -485,8 +738,170 @@ def run_agent_loop(
     max_turns: int = DEFAULT_MAX_TURNS,
     feedback_char_cap: int = DEFAULT_FEEDBACK_CHAR_CAP,
 ) -> RunResult:
-    """Run one arm's repair loop and grade its final workspace."""
-    raise NotImplementedError
+    """Run one arm's repair loop and grade its final workspace.
+
+    The loop stops on verification pass, give-up, the turn cap, two consecutive
+    format errors, two consecutive no-ops, or a verifier infrastructure error.
+    The cap is applied here, once per feedback payload, so both arms share it.
+    """
+    verifier = compact_verifier if arm == "compact" else raw_verifier
+    with tempfile.TemporaryDirectory(prefix="strictr-007-run-") as temporary:
+        workspace = _fresh_workspace(task, Path(temporary), "repo")
+        initial = verifier(workspace)
+        if initial.status == "pass":
+            raise EvaluationError(f"task {task.id} starts green under the {arm} verifier")
+        if initial.status != "fail":
+            raise EvaluationError(
+                f"initial {arm} verification ended with {initial.status}, not fail"
+            )
+
+        messages = build_prompt(
+            task,
+            workspace,
+            _cap_result(initial, feedback_char_cap).feedback,
+        )
+        records: list[TurnRecord] = []
+        termination: Literal[
+            "green",
+            "gave_up",
+            "max_turns",
+            "abandoned_format",
+            "abandoned_noop",
+            "verifier_error",
+        ] = "max_turns"
+        consecutive_format = 0
+        consecutive_noop = 0
+
+        for turn in range(1, max_turns + 1):
+            response = model.complete(messages, settings=settings, seed=seed)
+            parsed: Edit | GiveUp | FormatError
+            if response.finish_reason == "length":
+                parsed = _format_error("the response was truncated at the token limit")
+            else:
+                parsed = parse_edit(response.text, task)
+
+            if isinstance(parsed, GiveUp):
+                records.append(
+                    TurnRecord(
+                        turn=turn,
+                        response=response,
+                        outcome="give_up",
+                        detail=parsed.reason,
+                    )
+                )
+                termination = "gave_up"
+                break
+
+            if isinstance(parsed, FormatError):
+                outcome: Literal["format_error", "rejected"] = (
+                    "format_error" if parsed.kind == "format" else "rejected"
+                )
+                consecutive_format = consecutive_format + 1 if outcome == "format_error" else 0
+                consecutive_noop = 0
+                records.append(
+                    TurnRecord(
+                        turn=turn,
+                        response=response,
+                        outcome=outcome,
+                        detail=parsed.message,
+                    )
+                )
+                if consecutive_format >= 2:
+                    termination = "abandoned_format"
+                    break
+                messages = build_prompt(task, workspace, parsed.message)
+                continue
+
+            try:
+                current = (workspace / task.editable).read_text(encoding="utf-8", errors="replace")
+            except OSError as error:
+                raise EvaluationError(
+                    f"cannot read the editable file {task.editable}: {_io_reason(error)}"
+                ) from error
+            if _normalize_newlines(parsed.content) == _normalize_newlines(current):
+                consecutive_noop += 1
+                consecutive_format = 0
+                detail = "the replacement did not change the file"
+                records.append(
+                    TurnRecord(
+                        turn=turn,
+                        response=response,
+                        outcome="noop",
+                        edit=parsed,
+                        detail=detail,
+                    )
+                )
+                if consecutive_noop >= 2:
+                    termination = "abandoned_noop"
+                    break
+                messages = build_prompt(task, workspace, detail)
+                continue
+
+            write_edit_atomic(workspace, task.editable, parsed.content)
+            consecutive_format = 0
+            consecutive_noop = 0
+            verification = _cap_result(verifier(workspace), feedback_char_cap)
+            if verification.status == "pass":
+                records.append(
+                    TurnRecord(
+                        turn=turn,
+                        response=response,
+                        outcome="green",
+                        edit=parsed,
+                        verification=verification,
+                    )
+                )
+                termination = "green"
+                break
+            if verification.status == "fail":
+                records.append(
+                    TurnRecord(
+                        turn=turn,
+                        response=response,
+                        outcome="failed",
+                        edit=parsed,
+                        verification=verification,
+                    )
+                )
+                messages = build_prompt(task, workspace, verification.feedback)
+                continue
+            records.append(
+                TurnRecord(
+                    turn=turn,
+                    response=response,
+                    outcome="verifier_error",
+                    edit=parsed,
+                    verification=verification,
+                    detail=f"verification ended with {verification.status}",
+                )
+            )
+            termination = "verifier_error"
+            break
+
+        oracle = grade_run(task, workspace, check_runner=check_runner)
+        final_bytes = _read_file(
+            workspace / task.editable,
+            f"cannot read the final editable file {task.editable}",
+        )
+
+    if termination == "green":
+        status: Literal["resolved", "unresolved", "abandoned"] = (
+            "resolved" if oracle.passed else "unresolved"
+        )
+    elif termination == "max_turns":
+        status = "unresolved"
+    else:
+        status = "abandoned"
+    return RunResult(
+        task_id=task.id,
+        arm=arm,
+        seed=seed,
+        status=status,
+        termination_reason=termination,
+        turns=tuple(records),
+        oracle=oracle,
+        final_content_sha256=hashlib.sha256(final_bytes).hexdigest(),
+    )
 
 
 def validate_task(
@@ -1078,6 +1493,151 @@ def _resolve_relative(
     if kind == "any" and not (resolved.is_file() or resolved.is_dir()):
         raise EvaluationError(f"{where} is missing: {value}")
     return trimmed, resolved
+
+
+@dataclass(frozen=True)
+class _CommandOutput:
+    """One captured verification subprocess."""
+
+    exit_code: int | None
+    stdout: str
+    stderr: str
+    duration_ms: int
+    timed_out: bool = False
+    error: bool = False
+
+
+def _run_process(command: Sequence[str], project: Path) -> _CommandOutput:
+    started = time.perf_counter()
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=project,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_VERIFICATION_TIMEOUT_S,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return _CommandOutput(
+            None,
+            "",
+            f"command timed out after {_VERIFICATION_TIMEOUT_S}s",
+            _elapsed_ms(started),
+            timed_out=True,
+        )
+    except OSError as error:
+        return _CommandOutput(
+            None,
+            "",
+            f"cannot start {command[0]}: {_io_reason(error)}",
+            _elapsed_ms(started),
+            error=True,
+        )
+    return _CommandOutput(
+        completed.returncode,
+        _strip_ansi(completed.stdout),
+        _strip_ansi(completed.stderr),
+        _elapsed_ms(started),
+    )
+
+
+def _ruff_command() -> tuple[str, ...]:
+    executable = shutil.which("ruff")
+    if executable is not None:
+        return (executable, "check", "--no-fix", ".")
+    return (sys.executable, "-m", "ruff", "check", "--no-fix", ".")
+
+
+def _command_feedback(label: str, output: _CommandOutput) -> str:
+    exit_code = "error" if output.exit_code is None else str(output.exit_code)
+    header = f"command: {label}\nexit: {exit_code}"
+    parts = [part for part in (output.stdout, output.stderr) if part.strip()]
+    return "\n".join((header, *parts))
+
+
+def _missing_tool(output: _CommandOutput) -> bool:
+    # ``python -m <tool>`` exits 1 when the module is absent, which would
+    # otherwise look like a finding. Treat it as an infrastructure error.
+    return output.exit_code != 0 and "No module named" in output.stderr
+
+
+def _first_failing_tier(tiers: list[Any]) -> str | None:
+    for tier in tiers:
+        if not isinstance(tier, dict) or tier.get("status") != "fail":
+            continue
+        tier_id = tier.get("id")
+        return tier_id if isinstance(tier_id, str) and tier_id else None
+    return None
+
+
+def _extract_single_object(text: str) -> dict[str, Any] | FormatError:
+    stripped = text.strip()
+    if not stripped:
+        return _format_error("the response is empty")
+    try:
+        whole = json.loads(stripped)
+    except json.JSONDecodeError:
+        pass
+    else:
+        if not isinstance(whole, dict):
+            return _format_error("the response must be a JSON object")
+        return whole
+
+    decoder = json.JSONDecoder()
+    found: dict[str, Any] | None = None
+    index = text.find("{")
+    while index != -1:
+        try:
+            value, end = decoder.raw_decode(text, index)
+        except json.JSONDecodeError:
+            index = text.find("{", index + 1)
+            continue
+        if found is not None:
+            return _format_error("the response must contain exactly one JSON object")
+        found = value if isinstance(value, dict) else None
+        index = text.find("{", end)
+    if found is None:
+        return _format_error("the response does not contain a JSON object")
+    return found
+
+
+def _format_error(message: str) -> FormatError:
+    return FormatError(message=message, kind="format")
+
+
+def _rejected(message: str) -> FormatError:
+    return FormatError(message=message, kind="rejected")
+
+
+def _is_protected(path: str, protected: Sequence[str]) -> bool:
+    for entry in protected:
+        normalized = entry.replace("\\", "/").rstrip("/")
+        if normalized and (path == normalized or path.startswith(normalized + "/")):
+            return True
+    return False
+
+
+def _cap_result(result: ArmResult, cap: int) -> ArmResult:
+    if len(result.feedback) <= cap:
+        return result
+    original = len(result.feedback)
+    feedback = f"{result.feedback[:cap]}\n[truncated: original {original} characters]"
+    return replace(result, feedback=feedback, truncated=True)
+
+
+def _normalize_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _strip_ansi(text: str) -> str:
+    return _ANSI_ESCAPE_RE.sub("", text)
+
+
+def _elapsed_ms(started: float) -> int:
+    return int((time.perf_counter() - started) * 1000)
 
 
 def _fresh_workspace(task: TaskSpec, parent: Path, label: str) -> Path:
