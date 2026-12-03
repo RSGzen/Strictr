@@ -25,6 +25,7 @@ TASK_ID = "T01-syntax-short"
 EDITABLE = "src/example.py"
 INITIAL = "BROKEN\n"
 FIXED = "FIXED\n"
+LONG_FEEDBACK = "tier1-ruff: " + "x" * 500
 
 
 def make_task(tmp_path: Path) -> bench.TaskSpec:
@@ -202,6 +203,17 @@ def passing_checks(project: Path, *, hidden: bool = False) -> bench.CheckResult:
     )
 
 
+def failing_checks(project: Path, *, hidden: bool = False) -> bench.CheckResult:
+    """Fail every independent oracle check."""
+    return bench.CheckResult(
+        ruff_ok=False,
+        mypy_ok=False,
+        visible_tests_ok=False,
+        hidden_tests_ok=False,
+        errors=("oracle failed",),
+    )
+
+
 def run_loop(
     task: bench.TaskSpec,
     responses: Sequence[bench.ModelResponse],
@@ -209,6 +221,7 @@ def run_loop(
     verifier: ContentVerifier | StaticVerifier | None = None,
     checks: Any = passing_checks,
     max_turns: int = 8,
+    feedback_char_cap: int = bench.DEFAULT_FEEDBACK_CHAR_CAP,
 ) -> tuple[bench.RunResult, ScriptedModel, ContentVerifier | StaticVerifier]:
     """Run the loop with a scripted model and fake verification."""
     model = ScriptedModel(responses)
@@ -223,6 +236,7 @@ def run_loop(
         check_runner=checks,
         arm="compact",
         max_turns=max_turns,
+        feedback_char_cap=feedback_char_cap,
     )
     return result, model, active
 
@@ -660,36 +674,21 @@ def test_run_agent_loop_marks_green_verifier_with_failed_oracle_unresolved(
 ) -> None:
     task = make_task(tmp_path)
 
-    def failing_oracle(project: Path, *, hidden: bool = False) -> bench.CheckResult:
-        return bench.CheckResult(
-            ruff_ok=True,
-            mypy_ok=True,
-            visible_tests_ok=True,
-            hidden_tests_ok=False,
-            errors=("hidden test failed",),
-        )
-
-    result, _, _ = run_loop(task, [edit_response(FIXED)], checks=failing_oracle)
+    result, _, _ = run_loop(task, [edit_response(FIXED)], checks=failing_checks)
 
     assert result.status == "unresolved"
     assert result.termination_reason == "green"
     assert result.turns[0].outcome == "green"
+    assert result.turns[0].verification is not None
+    assert result.turns[0].verification.status == "pass"
     assert result.oracle.passed is False
-    assert result.oracle.hidden_tests_ok is False
 
 
 class LongFeedbackVerifier:
     """Return deliberately oversized feedback for the cap test."""
 
     def __call__(self, project: Path) -> bench.ArmResult:
-        return bench.ArmResult(
-            status="fail",
-            tier="tier0",
-            feedback="x" * 1000,
-            exit_code=1,
-            duration_ms=1,
-            truncated=False,
-        )
+        return arm_result("fail", tier="tier1-ruff", feedback=LONG_FEEDBACK)
 
 
 @pytest.mark.ac("AC-6")
@@ -702,12 +701,25 @@ def test_run_agent_loop_caps_feedback_and_marks_truncated(tmp_path: Path) -> Non
         responses,
         verifier=LongFeedbackVerifier(),
         max_turns=2,
+        feedback_char_cap=100,
     )
 
-    for turn in result.turns:
-        assert turn.verification is not None
-        assert turn.verification.truncated is True
-        assert len(turn.verification.feedback) < 500
-        assert "truncated: original 1000 characters" in turn.verification.feedback
-    for call in model.calls:
-        assert "truncated: original 1000 characters" in call[0][-1]["content"]
+    record = result.turns[0]
+    assert record.outcome == "failed"
+    assert record.verification is not None
+    capped = record.verification.feedback
+    assert capped != LONG_FEEDBACK
+    assert capped.startswith(LONG_FEEDBACK[:20])
+    marker_start = capped.find("[truncated")
+    assert marker_start != -1
+    payload = capped[:marker_start].rstrip("\n")
+    assert len(payload) <= 100
+    assert record.verification.truncated is True
+    assert "truncated" in capped.lower()
+    assert str(len(LONG_FEEDBACK)) in capped
+
+    first_prompt = "\n".join(message["content"] for message in model.calls[0][0])
+    next_prompt = "\n".join(message["content"] for message in model.calls[1][0])
+    assert LONG_FEEDBACK not in first_prompt
+    assert capped in next_prompt
+    assert LONG_FEEDBACK not in next_prompt

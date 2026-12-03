@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -105,6 +106,66 @@ def tier(envelope_payload: dict[str, Any], tier_id: str) -> dict[str, Any]:
     return match[0]
 
 
+def pass_tier(tier_id: str, name: str, tool: dict[str, str] | None) -> dict[str, Any]:
+    """Build one passing tier record for the fake Strictr envelope."""
+    return {
+        "id": tier_id,
+        "name": name,
+        "status": "pass",
+        "tool": tool,
+        "duration_ms": 0,
+        "diagnostics": [],
+        "skipped_reason": None,
+        "meta": {},
+    }
+
+
+def pass_envelope() -> dict[str, Any]:
+    """Build one schema-valid passing Strictr envelope."""
+    return {
+        "schema_version": "1",
+        "tool": {"name": "strictr", "version": "test"},
+        "status": "pass",
+        "scope": {
+            "root": ".",
+            "targets": ["."],
+            "files_checked": 1,
+            "files_skipped": 0,
+            "tests_collected": 0,
+            "tests_run": 0,
+            "tests_skipped": 0,
+        },
+        "tiers": [
+            pass_tier("tier0", "syntax", None),
+            pass_tier("tier1-ruff", "lint", {"name": "ruff", "version": "test"}),
+            pass_tier("tier1-types", "types", {"name": "mypy", "version": "test"}),
+            pass_tier("tier2-pytest", "tests", {"name": "pytest", "version": "test"}),
+        ],
+        "timings": {"total_ms": 1},
+        "environment": {"python": "3.12", "platform": "test", "root": "."},
+        "trust": {
+            "sandboxed": False,
+            "warning": "Local execution; not a security boundary.",
+        },
+        "warnings": [],
+    }
+
+
+def write_fake_ruff(directory: Path, *, exit_code: int, stderr: str) -> None:
+    """Write a fake ruff executable that fails without running a real tool."""
+    directory.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        (directory / "ruff.cmd").write_text(
+            f"@echo off\r\necho {stderr} 1>&2\r\nexit /b {exit_code}\r\n",
+            encoding="utf-8",
+            newline="",
+        )
+        return
+    executable = directory / "ruff"
+    executable.write_text(f"#!/bin/sh\necho {stderr} >&2\nexit {exit_code}\n", encoding="utf-8")
+    executable.chmod(0o755)
+
+
 @pytest.mark.ac("AC-6")
 def test_clean_project_passes_both_arms(tmp_path: Path) -> None:
     project = write_project(tmp_path / "clean", CLEAN_SOURCE)
@@ -114,6 +175,8 @@ def test_clean_project_passes_both_arms(tmp_path: Path) -> None:
 
     assert (raw.status, raw.tier) == ("pass", None)
     assert (compact.status, compact.tier) == ("pass", None)
+    assert raw.findings == ()
+    assert compact.findings == ()
 
 
 @pytest.mark.ac("AC-6")
@@ -189,3 +252,86 @@ def test_raw_chain_stops_after_ruff_failure(tmp_path: Path) -> None:
     assert (raw.status, raw.tier) == ("fail", "tier1-ruff")
     assert "F401" in raw.feedback
     assert "arg-type" not in raw.feedback
+
+
+@pytest.mark.ac("AC-6")
+def test_raw_chain_does_not_run_later_tiers_after_ruff_failure(tmp_path: Path) -> None:
+    project = write_project(tmp_path / "fail-fast-markers", MIXED_SOURCE)
+    (project / "mypy").mkdir()
+    (project / "mypy" / "__init__.py").write_text(
+        "import sys\n"
+        "from pathlib import Path\n\n"
+        'if "--version" not in sys.argv:\n'
+        '    Path("mypy-ran").write_text("", encoding="utf-8")\n',
+        encoding="utf-8",
+    )
+    (project / "mypy" / "__main__.py").write_text(
+        'import sys\n\nif "--version" in sys.argv:\n    print("mypy 0.0.0")\nraise SystemExit(0)\n',
+        encoding="utf-8",
+    )
+    (project / "conftest.py").write_text(
+        "import sys\n"
+        "from pathlib import Path\n\n"
+        'if "--version" not in sys.argv:\n'
+        '    Path("pytest-ran").write_text("", encoding="utf-8")\n',
+        encoding="utf-8",
+    )
+
+    raw = bench.run_raw_verifier(project)
+
+    assert (raw.status, raw.tier) == ("fail", "tier1-ruff")
+    assert not (project / "mypy-ran").exists()
+    assert not (project / "pytest-ran").exists()
+
+
+@pytest.mark.ac("AC-6")
+def test_strictr_arm_runs_the_exact_command_from_the_project_root(tmp_path: Path) -> None:
+    """Use a fake strictr module so the invoked argv and cwd are observable."""
+    project = write_project(tmp_path / "strictr-command", CLEAN_SOURCE)
+    (project / "strictr.py").write_text(
+        "import json\n"
+        "import os\n"
+        "import sys\n"
+        "from pathlib import Path\n\n"
+        "Path('strictr-invocation.json').write_text(\n"
+        "    json.dumps({'argv': sys.argv[1:], 'cwd': os.getcwd()}),\n"
+        "    encoding='utf-8',\n"
+        ")\n"
+        f"print(json.dumps({pass_envelope()!r}))\n",
+        encoding="utf-8",
+    )
+
+    compact = bench.run_strictr_verifier(project)
+
+    assert compact.status == "pass"
+    invocation = json.loads((project / "strictr-invocation.json").read_text(encoding="utf-8"))
+    assert invocation["argv"] == ["check", "--json", "--type-checker", "mypy", "."]
+    assert Path(invocation["cwd"]).resolve() == project.resolve()
+
+
+@pytest.mark.ac("AC-6")
+def test_raw_arm_treats_a_crashed_tool_as_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Use a fake ruff executable because a real 120-second timeout is too slow."""
+    project = write_project(tmp_path / "raw-crash", CLEAN_SOURCE)
+    fake_bin = tmp_path / "fake-bin"
+    write_fake_ruff(fake_bin, exit_code=2, stderr="fake ruff crash")
+    monkeypatch.setenv("PATH", f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}")
+
+    raw = bench.run_raw_verifier(project)
+
+    assert raw.status == "error"
+    assert raw.exit_code == 2
+    assert "fake ruff crash" in raw.feedback
+
+
+@pytest.mark.ac("AC-6")
+def test_compact_arm_treats_invalid_json_as_error(tmp_path: Path) -> None:
+    """Use a fake strictr module to exercise the invalid-output crash path."""
+    project = write_project(tmp_path / "compact-invalid-json", CLEAN_SOURCE)
+    (project / "strictr.py").write_text("print('not a strictr envelope')\n", encoding="utf-8")
+
+    compact = bench.run_strictr_verifier(project)
+
+    assert compact.status == "error"
