@@ -1,15 +1,15 @@
 # Progress: Agent-loop verification benchmark
 
-- Phase: 3 Implement & Reconcile (WU-4a complete; WU-4b corpus authoring)
+- Phase: 3 Implement & Reconcile (WU-4b complete; WU-5 next)
 - Spec: 007
 - Branch: test/007-agent-loop-benchmark
-- Last gate: WU-4a implementation at `9378f95`; full local gate 682 passed,
-  9 skipped; WU-4a toolchain tests 12 passed; WU-1/WU-2/WU-3 tests 167 passed
-  and 1 skipped; format, lint, and strict types clean
+- Last gate: WU-4b corpus at `2807e9e`; `--validate-corpus` exit 0 for all 10
+  tasks; full local gate 682 passed, 9 skipped; format, lint, and strict types
+  clean
 - Frozen tests: WU-1 at `35174e6`; WU-2 at `abdadf8`; WU-3 at `eab7472` plus
   `e318ed1`; WU-4a at `63489c2`
-- Next command: author WU-4b and run
-  `uv run python scripts/evaluate_agent_loop.py --validate-corpus`
+- Next command: start WU-5 Phase 2 for probe, pilot, measured grid, analysis,
+  and report; then run the live probe/pilot/measure sequence
 - Spec changes: 1.1 ADR impact; 1.2 task-tree hash; 1.3 hidden test prefix
   `test_007_hidden_`; 1.4 replace the syntax control with a third lint task
   because the raw baseline has no Tier 0 equivalent
@@ -18,9 +18,12 @@
   OpenRouter/canary contracts, `Usage.is_byok`, native-basis canary,
   client-owned truncation, live provider-tag matching, hidden-prefix convention,
   and toolchain findings normalization; the module split is deferred to WU-6
-- Open items: WU-4b authors and validates the real ten-task corpus; WU-5 probe,
-  pilot, and measured grid. Added files under protected directories are deferred
-  to Phase 4 failure-mode coverage
+- Corpus: ten tasks, 3 lint / 2 type / 2 test / 1 boundary / 2 mixed; each has
+  visible and hidden tests, reference, cheat, and three mutants; initial
+  findings are derived from the real raw arm
+- Open items: WU-5 probe, pilot, measured grid, report, and committed
+  evaluation; added files under protected directories are deferred to Phase 4
+  failure-mode coverage
 - Live canary: 2026-12-04, model `deepseek/deepseek-v4.1-flash-1017`, pinned
   provider `deepinfra/fp8`, basis `native`, cost `$0.000013`; no scored report
   was written. The key stayed in `.env` and was never printed
@@ -79,3 +82,7 @@
   are normalized; the real mini-corpus validates offline. Spec 1.4 replaces the
   syntax task with a third lint task because the raw baseline has no Tier 0
   equivalent for honest parity.
+- 2026-12-04: WU-4b corpus committed at `2807e9e`: ten tasks, 117 files, three
+  mutants each, visible/hidden tests, reference, cheat, and derived hashes.
+  `--validate-corpus` passes all ten. The fixture repos are excluded from root
+  pytest collection. WU-5 remains: probe, pilot, measured grid, and report.
