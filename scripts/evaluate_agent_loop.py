@@ -24,6 +24,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -156,6 +157,37 @@ CANARY_TEXTS: tuple[str, ...] = (
     "The quick brown fox jumps over the lazy dog.",
     "Pack my box with five dozen liquor jugs.",
     '{"answer": 42, "valid": true}',
+)
+
+SURVIVAL_TURNS: tuple[int, ...] = (1, 2, 3, 5, 8)
+PROBE_BASELINE_PLACEHOLDER = "verification output: (baseline placeholder)"
+REPORT_FIELDS = frozenset(
+    {
+        "schema_version",
+        "spec",
+        "mode",
+        "generated_at",
+        "harness_commit",
+        "strictr_commit",
+        "command",
+        "model",
+        "provider",
+        "quantization",
+        "parameters",
+        "price_snapshot",
+        "environment",
+        "corpus",
+        "run_settings",
+        "summary",
+        "tasks",
+        "runs",
+        "probe",
+        "failures",
+        "limitations",
+        "interpretation",
+        "valid",
+        "incomplete",
+    }
 )
 
 
@@ -1908,6 +1940,251 @@ def write_validation_report(
     return target
 
 
+def median_iqr(values: Sequence[float]) -> tuple[float, float, float] | None:
+    """Return ``(median, q1, q3)`` with linear interpolation.
+
+    An empty sample has no distribution and returns ``None``.
+    """
+    raise NotImplementedError
+
+
+def wilson_interval(successes: int, total: int) -> tuple[float, float]:
+    """Return the two-sided Wilson score interval for *successes* of *total*.
+
+    ``0/0`` is defined as the uninformative interval ``(0.0, 1.0)``.
+    """
+    raise NotImplementedError
+
+
+def sign_test_p_value(wins: int, losses: int) -> float:
+    """Return the exact two-sided sign-test p-value for wins versus losses.
+
+    Ties are excluded by the caller. ``0/0`` has no evidence and returns 1.0.
+    """
+    raise NotImplementedError
+
+
+def survival_counts(
+    turns: Sequence[int | None],
+    checkpoints: Sequence[int] = SURVIVAL_TURNS,
+) -> dict[int, int]:
+    """Count resolved runs at each turn checkpoint.
+
+    A resolved run contributes its turn number. A ``None`` entry is a censored
+    run, such as an unresolved max-turn run, and never counts as survival.
+    """
+    raise NotImplementedError
+
+
+def paired_summary(compact: Sequence[float], raw: Sequence[float]) -> dict[str, Any]:
+    """Summarize paired compact and raw values; lower is better.
+
+    Returns the pair count, compact wins, raw wins, ties, arm medians, the
+    median of ``compact - raw``, and the exact sign test over non-tied pairs.
+    """
+    raise NotImplementedError
+
+
+@dataclass(frozen=True)
+class ProbeSample:
+    """One call in the three-call diagnostic token probe."""
+
+    task_id: str
+    family: str
+    kind: Literal["baseline", "raw", "compact"]
+    characters: int
+    sha256: str
+    prompt_tokens: int
+    diagnostic_tokens: int
+    generation_id: str
+
+
+@dataclass(frozen=True)
+class ProbeResult:
+    """The paired diagnostic-token probe for the corpus or a task subset."""
+
+    ok: bool
+    model: str
+    provider: str
+    wrapper_hash: str
+    generated_at: str
+    samples: tuple[ProbeSample, ...]
+    total_cost_usd: float
+    cached: bool
+    cache: Mapping[str, Any]
+
+
+def probe_path(out_dir: Path) -> Path:
+    """Return the probe artifact path under *out_dir*."""
+    raise NotImplementedError
+
+
+def probe_cache_key(
+    model_id: str,
+    provider: str,
+    wrapper_hash: str,
+    feedback_hash: str,
+) -> str:
+    """Return the stable cache key for one probe payload."""
+    raise NotImplementedError
+
+
+def run_probe(
+    corpus: Corpus,
+    client: CanaryClient,
+    settings: ModelSettings,
+    tracker: BudgetTracker,
+    *,
+    tasks: int | None = None,
+    out_dir: Path = DEFAULT_OUT,
+    cache: dict[str, Any] | None = None,
+    raw_verifier: Verifier = run_raw_verifier,
+    compact_verifier: Verifier = run_strictr_verifier,
+    now: datetime | None = None,
+) -> ProbeResult:
+    """Measure raw and compact feedback tokens with three calls per task.
+
+    Every task contributes a baseline placeholder, its raw initial feedback, and
+    its compact initial feedback. The same prompt wrapper is used for all three.
+    Results are cached by model, provider, wrapper hash, and feedback hash.
+    """
+    raise NotImplementedError
+
+
+def write_probe(result: ProbeResult, out_dir: Path) -> Path:
+    """Write ``probe.json`` atomically and return its path."""
+    raise NotImplementedError
+
+
+def load_probe(path: Path) -> dict[str, Any]:
+    """Load and validate a probe artifact for the measured grid."""
+    raise NotImplementedError
+
+
+def run_record(result: RunResult, *, run_index: int) -> dict[str, Any]:
+    """Convert a run to a JSON-safe record without prompt or response text."""
+    raise NotImplementedError
+
+
+def summarize_task(
+    task_id: str,
+    runs: Sequence[Mapping[str, Any]],
+    *,
+    max_turns: int = DEFAULT_MAX_TURNS,
+) -> dict[str, Any]:
+    """Aggregate per-run records into per-arm and paired task summaries."""
+    raise NotImplementedError
+
+
+def clear_report_outputs(out_dir: Path) -> None:
+    """Delete stale ``report.json`` and ``report.md`` before a scored run."""
+    raise NotImplementedError
+
+
+def report_exit_code(result: Mapping[str, Any]) -> int:
+    """Map a completed report to 0, 1 (tool false pass), or 2 (invalid)."""
+    raise NotImplementedError
+
+
+def render_report(result: dict[str, Any]) -> str:
+    """Render the JSON report document as Markdown.
+
+    Absolute paths, secrets, raw prompts, and raw responses are rejected before
+    rendering so neither artifact can leak them.
+    """
+    raise NotImplementedError
+
+
+def write_report(
+    result: dict[str, Any],
+    out_dir: Path,
+    report_path: Path | None = None,
+) -> tuple[Path, Path]:
+    """Write ``report.json``, ``report.md``, and the committed Markdown report.
+
+    Returns ``(report_json_path, committed_report_path)``. Writes are atomic and
+    the committed path defaults to ``DEFAULT_REPORT``.
+    """
+    raise NotImplementedError
+
+
+def run_pilot(
+    corpus: Corpus,
+    client: ModelClient,
+    settings: ModelSettings,
+    tracker: BudgetTracker,
+    *,
+    runs: int = 1,
+    tasks: int = 2,
+    out_dir: Path = DEFAULT_OUT,
+    raw_verifier: Verifier = run_raw_verifier,
+    compact_verifier: Verifier = run_strictr_verifier,
+    check_runner: CheckRunner = run_toolchain_checks,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Run the unscored pilot on a task subset and return its report document."""
+    raise NotImplementedError
+
+
+def run_measure(
+    corpus: Corpus,
+    client: ModelClient,
+    settings: ModelSettings,
+    tracker: BudgetTracker,
+    *,
+    probe: Mapping[str, Any] | None = None,
+    runs: int | None = None,
+    tasks: int | None = None,
+    command: str = "",
+    harness_commit: str = "",
+    strictr_commit: str = "",
+    out_dir: Path = DEFAULT_OUT,
+    raw_verifier: Verifier = run_raw_verifier,
+    compact_verifier: Verifier = run_strictr_verifier,
+    check_runner: CheckRunner = run_toolchain_checks,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Run the measured grid and return the report document.
+
+    The probe artifact is required; a missing or incomplete probe blocks the
+    grid. Tool false passes are recorded in the report and map to exit 1.
+    """
+    raise NotImplementedError
+
+
+def _run_probe(
+    corpus_path: Path,
+    out_dir: Path,
+    *,
+    tasks: int | None = None,
+) -> int:
+    """Run ``--probe`` and return its exit code."""
+    raise NotImplementedError
+
+
+def _run_pilot(
+    corpus_path: Path,
+    out_dir: Path,
+    *,
+    runs: int = 1,
+    tasks: int = 2,
+) -> int:
+    """Run ``--pilot`` in a separate output directory and return its exit code."""
+    raise NotImplementedError
+
+
+def _run_measure(
+    corpus_path: Path,
+    out_dir: Path,
+    report_path: Path,
+    *,
+    runs: int | None = None,
+    tasks: int | None = None,
+) -> int:
+    """Run ``--measure``, write the reports, and return its exit code."""
+    raise NotImplementedError
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the benchmark CLI parser."""
     parser = argparse.ArgumentParser(description="Agent-loop verification benchmark.")
@@ -1923,6 +2200,18 @@ def build_parser() -> argparse.ArgumentParser:
     modes.add_argument("--measure", action="store_true", help="run the measured grid")
     parser.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument(
+        "--runs",
+        type=int,
+        default=None,
+        help="pilot or smoke-run override for the measured run count",
+    )
+    parser.add_argument(
+        "--tasks",
+        type=int,
+        default=None,
+        help="pilot or smoke-run override for the number of tasks",
+    )
     return parser
 
 
@@ -1937,17 +2226,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.canary:
         return _run_canary(args.corpus, args.out)
 
-    for flag, name in (
-        ("probe", "probe"),
-        ("pilot", "pilot"),
-        ("measure", "measure"),
-    ):
-        if getattr(args, flag):
-            print(
-                f"evaluate_agent_loop: --{name} is not implemented in WU-1",
-                file=sys.stderr,
-            )
-            return 2
+    if args.probe:
+        return _run_probe(args.corpus, args.out, tasks=args.tasks)
+
+    if args.pilot:
+        return _run_pilot(
+            args.corpus,
+            args.out,
+            runs=args.runs or 1,
+            tasks=args.tasks or 2,
+        )
+
+    if args.measure:
+        return _run_measure(
+            args.corpus,
+            args.out,
+            DEFAULT_REPORT,
+            runs=args.runs,
+            tasks=args.tasks,
+        )
 
     print(
         "evaluate_agent_loop: choose --validate-corpus, --canary, --probe, --pilot, or --measure",

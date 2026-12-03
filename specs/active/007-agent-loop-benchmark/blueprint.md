@@ -61,12 +61,15 @@ tests/
     test_agent_loop_loop.py
     test_agent_loop_model.py
     test_agent_loop_accounting.py
+    test_agent_loop_probe.py
     test_agent_loop_report.py
     test_agent_loop_analysis.py
   acceptance/
     test_agent_loop_validate.py
     test_agent_loop_offline_run.py
     test_agent_loop_verifiers.py
+    test_agent_loop_corpus.py
+    test_agent_loop_measure.py
     test_agent_loop_api_failures.py
   fixtures/
     bench/
@@ -737,12 +740,15 @@ Canary:
 Probe:
 
 - For each task initial failure, make three calls with the same wrapper:
-  baseline placeholder, raw feedback, compact feedback.
-- Use `max_tokens: 1`, the pinned model/provider, and the same seed policy.
+  baseline placeholder, raw feedback, compact feedback. Use `complete_canary`
+  with `max_tokens: 1`, the pinned model/provider, and the same seed policy.
 - `diagnostic_tokens = prompt_tokens(feedback) - prompt_tokens(baseline)`.
 - Record exact characters for every payload; report tokens by family.
-- Cache by `(model, provider, wrapper_hash, feedback_hash)`. A missing or
-  inconsistent probe blocks `--measure`.
+- Cache by `(model, provider, wrapper_hash, feedback_hash)` in
+  `build/eval/007/probe.json`. A missing or inconsistent probe blocks
+  `--measure`. Probe output never writes a scored report.
+- Raw and compact initial verifiers must report the same failing tier; otherwise
+  the probe is invalid.
 
 Budget:
 
@@ -756,7 +762,8 @@ Budget:
 `report.json` (schema version `"1"`) contains:
 
 ```text
-spec, generated_at, harness_commit, strictr_commit, command
+spec, mode, generated_at, harness_commit, strictr_commit, command
+valid, incomplete, interpretation
 model, provider, quantization, parameters, price_snapshot
 environment (python, platform, kernel, cpu, machine)
 corpus (task_count, manifest_sha256, hidden_sha256, task_hashes)
@@ -800,6 +807,25 @@ Report rules:
 - Exit codes: 0 completed with no tool false pass or invalid evidence; 1 tool
   false pass or unexplained verifier/oracle inconsistency; 2 corpus, setup,
   API, budget, timeout, or report-validity failure.
+- A tool false pass writes the report with `summary.tool_false_passes >= 1`
+  and exits 1. It never marks the run resolved or green.
+- `write_report` returns `(report.json path, committed Markdown path)` and also
+  writes `out_dir/report.md`. `clear_report_outputs` removes only
+  `report.json` and `report.md`, leaving `probe.json` intact.
+- `--pilot` writes to `<out>-pilot` (`build/eval/007-pilot` by default) and
+  never to the committed report.
+- `--measure` requires a complete probe artifact and passes the module-level
+  toolchain/verifier functions into `run_measure` so tests can inject fakes.
+
+Analysis semantics:
+
+- `median_iqr` returns `(median, q1, q3)` or `None` for empty input.
+- `wilson_interval` for `0/0` is `(0.0, 1.0)`.
+- `sign_test_p_value` is the exact two-sided binomial test; ties are excluded.
+- `survival_counts` reports resolved counts at turns 1, 2, 3, 5, and 8; a
+  `None` turn is censored at the cap.
+- `paired_summary` is lower-is-better for turns/tokens; ties do not count as
+  wins or losses.
 
 ## Failure modes
 
