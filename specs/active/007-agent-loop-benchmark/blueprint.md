@@ -66,6 +66,7 @@ tests/
   acceptance/
     test_agent_loop_validate.py
     test_agent_loop_offline_run.py
+    test_agent_loop_verifiers.py
     test_agent_loop_api_failures.py
   fixtures/
     bench/
@@ -113,6 +114,14 @@ class ModelClient(Protocol):
     ) -> ModelResponse: ...
 
 
+class Verifier(Protocol):
+    def __call__(self, project: Path) -> ArmResult: ...
+
+
+class CheckRunner(Protocol):
+    def __call__(self, project: Path, *, hidden: bool = False) -> CheckResult: ...
+
+
 @dataclass(frozen=True)
 class ModelSettings:
     model_id: str
@@ -157,6 +166,18 @@ class ArmResult:
 
 
 @dataclass(frozen=True)
+class CheckResult:
+    ruff_ok: bool
+    mypy_ok: bool
+    visible_tests_ok: bool
+    hidden_tests_ok: bool
+    errors: tuple[str, ...] = ()
+
+    @property
+    def passed(self) -> bool: ...
+
+
+@dataclass(frozen=True)
 class OracleResult:
     ruff_ok: bool
     mypy_ok: bool
@@ -165,10 +186,81 @@ class OracleResult:
     protected_violations: tuple[str, ...]
     final_diff_hash: str
     passed: bool
+
+
+@dataclass(frozen=True)
+class Edit:
+    path: str
+    content: str
+
+
+@dataclass(frozen=True)
+class GiveUp:
+    reason: str
+
+
+@dataclass(frozen=True)
+class FormatError:
+    message: str
+
+
+@dataclass(frozen=True)
+class TurnRecord:
+    turn: int
+    response: ModelResponse
+    outcome: Literal[
+        "green", "failed", "rejected", "format_error", "noop", "give_up", "verifier_error"
+    ]
+    edit: Edit | None = None
+    verification: ArmResult | None = None
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class RunResult:
+    task_id: str
+    arm: Literal["raw", "compact"]
+    seed: int
+    status: Literal["resolved", "unresolved", "abandoned"]
+    termination_reason: Literal[
+        "green", "gave_up", "max_turns", "abandoned_format", "abandoned_noop", "verifier_error"
+    ]
+    turns: tuple[TurnRecord, ...]
+    oracle: OracleResult
+    final_content_sha256: str
+
+
+def parse_edit(text: str, task: TaskSpec) -> Edit | GiveUp | FormatError: ...
+def build_prompt(task: TaskSpec, workspace: Path, feedback: str) -> tuple[dict[str, str], ...]: ...
+def prompt_template_hash() -> str: ...
+def write_edit_atomic(workspace: Path, editable: str, content: str) -> None: ...
+def run_agent_loop(
+    task: TaskSpec,
+    *,
+    model: ModelClient,
+    seed: int,
+    settings: ModelSettings,
+    raw_verifier: Verifier,
+    compact_verifier: Verifier,
+    check_runner: CheckRunner,
+    arm: Literal["raw", "compact"],
+    max_turns: int = 8,
+    feedback_char_cap: int = 16000,
+) -> RunResult: ...
 ```
 
 Test doubles implement `ModelClient` and the verifier functions. No test writes
 to the real network.
+
+The WU-2 tests freeze this vocabulary:
+
+- Turn outcomes: `green`, `failed`, `rejected`, `format_error`, `noop`,
+  `give_up`, `verifier_error`.
+- Termination reasons: `green`, `gave_up`, `max_turns`, `abandoned_format`,
+  `abandoned_noop`, `verifier_error`.
+- Run status: `resolved`, `unresolved`, `abandoned`. A green verifier whose
+  oracle fails is `unresolved` and is reported as a tool false pass; it is not
+  a successful run.
 
 ## CLI contract
 
@@ -330,7 +422,7 @@ for turn in 1..max_turns:
     check_budget()
     response = model.complete(prompt, settings, seed)
     record_usage(response)
-    parsed = parse_edit(response.text)
+    parsed = parse_edit(response.text, task)
     if parsed is GIVE_UP: stop("gave_up")
     if parsed is FORMAT_ERROR:
         record("format_error")
@@ -477,8 +569,9 @@ Both:
 
 - Strip ANSI color codes.
 - Normalize the absolute temporary root to `.` and path separators to `/`.
-- Cap feedback at `run.feedback_char_cap`; append
-  `[truncated: original N characters]` and record `truncated: true`.
+- Return the raw feedback; the agent loop owns the cap. The loop copies the
+  `ArmResult` with feedback capped at `run.feedback_char_cap`, appends
+  `[truncated: original N characters]`, and records `truncated: true`.
 - Record exact characters, UTF-8 bytes, and SHA-256.
 - Treat a timeout, crash, invalid JSON, or invalid exit-code mapping as an
   error/abandoned run, never a pass.
@@ -783,7 +876,7 @@ Tasks:
 Verify:
 
 ```powershell
-uv run pytest tests/unit/test_agent_loop_loop.py tests/acceptance/test_agent_loop_offline_run.py -q
+uv run pytest tests/unit/test_agent_loop_loop.py tests/acceptance/test_agent_loop_offline_run.py tests/acceptance/test_agent_loop_verifiers.py -q
 ```
 
 ### WU-3 — OpenRouter client, accounting, budget, canary

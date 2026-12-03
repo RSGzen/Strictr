@@ -28,6 +28,7 @@ DEFAULT_OUT = Path("build/eval/007")
 DEFAULT_REPORT = Path("docs/product/evaluations/007-agent-loop.md")
 DEFAULT_RUNS = 5
 DEFAULT_MAX_TURNS = 8
+DEFAULT_FEEDBACK_CHAR_CAP = 16000
 DEFAULT_REPEATS = 3
 
 CACHE_DIR_NAMES = frozenset({"__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache"})
@@ -99,6 +100,42 @@ class ModelSettings:
     seeds: tuple[int, ...]
     max_price_prompt: float | None
     max_price_completion: float | None
+
+
+@dataclass(frozen=True)
+class Usage:
+    """Provider-reported token and cost accounting for one model call."""
+
+    prompt_tokens: int | None
+    completion_tokens: int | None
+    total_tokens: int | None
+    cached_tokens: int | None
+    reasoning_tokens: int | None
+    cost_usd: float | None
+    model: str
+    provider: str
+
+
+@dataclass(frozen=True)
+class ModelResponse:
+    """One non-streaming model completion."""
+
+    text: str
+    finish_reason: str
+    usage: Usage
+    generation_id: str | None
+
+
+class ModelClient(Protocol):
+    """Send one stateless chat completion request."""
+
+    def complete(
+        self,
+        messages: Sequence[dict[str, str]],
+        *,
+        settings: ModelSettings,
+        seed: int,
+    ) -> ModelResponse: ...
 
 
 @dataclass(frozen=True)
@@ -215,6 +252,58 @@ class OracleResult:
     protected_violations: tuple[str, ...]
     final_diff_hash: str
     passed: bool
+
+
+@dataclass(frozen=True)
+class Edit:
+    """A complete replacement for the task's editable file."""
+
+    path: str
+    content: str
+
+
+@dataclass(frozen=True)
+class GiveUp:
+    """The model declined to continue the task."""
+
+    reason: str
+
+
+@dataclass(frozen=True)
+class FormatError:
+    """A model response that does not satisfy the edit protocol."""
+
+    message: str
+
+
+@dataclass(frozen=True)
+class TurnRecord:
+    """One model call and, when applicable, the verification it triggered."""
+
+    turn: int
+    response: ModelResponse
+    outcome: Literal[
+        "green", "failed", "rejected", "format_error", "noop", "give_up", "verifier_error"
+    ]
+    edit: Edit | None = None
+    verification: ArmResult | None = None
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class RunResult:
+    """The recorded outcome of one arm run."""
+
+    task_id: str
+    arm: Literal["raw", "compact"]
+    seed: int
+    status: Literal["resolved", "unresolved", "abandoned"]
+    termination_reason: Literal[
+        "green", "gave_up", "max_turns", "abandoned_format", "abandoned_noop", "verifier_error"
+    ]
+    turns: tuple[TurnRecord, ...]
+    oracle: OracleResult
+    final_content_sha256: str
 
 
 class Verifier(Protocol):
@@ -356,6 +445,47 @@ def run_strictr_verifier(project: Path) -> ArmResult:
 
 def run_toolchain_checks(project: Path, *, hidden: bool = False) -> CheckResult:
     """Run the independent raw checks for validation or grading."""
+    raise NotImplementedError
+
+
+def parse_edit(text: str, task: TaskSpec) -> Edit | GiveUp | FormatError:
+    """Parse one model response and enforce the edit protocol for *task*."""
+    raise NotImplementedError
+
+
+def build_prompt(
+    task: TaskSpec,
+    workspace: Path,
+    feedback: str,
+) -> tuple[dict[str, str], ...]:
+    """Build the neutral stateless prompt for the next model turn."""
+    raise NotImplementedError
+
+
+def prompt_template_hash() -> str:
+    """Return the stable SHA-256 of the prompt templates."""
+    raise NotImplementedError
+
+
+def write_edit_atomic(workspace: Path, editable: str, content: str) -> None:
+    """Replace one workspace file atomically with UTF-8 LF content."""
+    raise NotImplementedError
+
+
+def run_agent_loop(
+    task: TaskSpec,
+    *,
+    model: ModelClient,
+    seed: int,
+    settings: ModelSettings,
+    raw_verifier: Verifier = run_raw_verifier,
+    compact_verifier: Verifier = run_strictr_verifier,
+    check_runner: CheckRunner = run_toolchain_checks,
+    arm: Literal["raw", "compact"] = "raw",
+    max_turns: int = DEFAULT_MAX_TURNS,
+    feedback_char_cap: int = DEFAULT_FEEDBACK_CHAR_CAP,
+) -> RunResult:
+    """Run one arm's repair loop and grade its final workspace."""
     raise NotImplementedError
 
 
