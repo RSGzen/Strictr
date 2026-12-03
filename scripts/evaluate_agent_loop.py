@@ -11,6 +11,7 @@ import contextlib
 import difflib
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -18,6 +19,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -92,6 +95,8 @@ _WINDOWS_DRIVE_RE = re.compile(r"[A-Za-z]:")
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 _VERIFICATION_TIMEOUT_S = 120
+_MAX_RETRIES = 3
+_MINIMUM_CREDITS_USD = 2.0
 
 _SYSTEM_PROMPT = """\
 You are a precise Python repair agent. You will be given a small repository,
@@ -186,8 +191,18 @@ class UrllibTransport:
         body: bytes | None,
         timeout: float,
     ) -> HttpResponse:
-        """Send one request with ``urllib.request`` and return its response."""
-        raise NotImplementedError
+        """Send one request with ``urllib.request`` and return its response.
+
+        HTTP error responses, including 4xx and 5xx, are returned with their
+        status and body so the client can decide whether to retry. Network
+        failures propagate as ``URLError`` or ``TimeoutError``.
+        """
+        request = urllib.request.Request(url, data=body, headers=dict(headers), method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return HttpResponse(status=response.status, body=response.read())
+        except urllib.error.HTTPError as error:
+            return HttpResponse(status=error.code, body=error.read())
 
 
 @dataclass(frozen=True)
@@ -221,7 +236,35 @@ class Usage:
 
 def validate_usage(usage: Usage) -> None:
     """Reject inconsistent provider usage; missing fields stay missing."""
-    raise NotImplementedError
+    values = (
+        ("prompt_tokens", usage.prompt_tokens),
+        ("completion_tokens", usage.completion_tokens),
+        ("total_tokens", usage.total_tokens),
+        ("cached_tokens", usage.cached_tokens),
+        ("reasoning_tokens", usage.reasoning_tokens),
+    )
+    for name, value in values:
+        if value is not None and value < 0:
+            raise EvaluationError(f"usage {name} must not be negative")
+    if (
+        usage.total_tokens is not None
+        and usage.prompt_tokens is not None
+        and usage.completion_tokens is not None
+        and usage.total_tokens != usage.prompt_tokens + usage.completion_tokens
+    ):
+        raise EvaluationError("usage total_tokens does not equal prompt_tokens + completion_tokens")
+    if (
+        usage.cached_tokens is not None
+        and usage.prompt_tokens is not None
+        and usage.cached_tokens > usage.prompt_tokens
+    ):
+        raise EvaluationError("usage cached_tokens exceeds prompt_tokens")
+    if (
+        usage.reasoning_tokens is not None
+        and usage.completion_tokens is not None
+        and usage.reasoning_tokens > usage.completion_tokens
+    ):
+        raise EvaluationError("usage reasoning_tokens exceeds completion_tokens")
 
 
 @dataclass(frozen=True)
@@ -296,7 +339,11 @@ class OpenRouterClient:
         generation_url: str = DEFAULT_GENERATION_URL,
         timeout_s: float = 120.0,
     ) -> None:
-        raise NotImplementedError
+        self._api_key = api_key
+        self._transport = transport if transport is not None else UrllibTransport()
+        self._base_url = base_url.rstrip("/")
+        self._generation_url = generation_url
+        self._timeout_s = timeout_s
 
     def complete(
         self,
@@ -306,25 +353,344 @@ class OpenRouterClient:
         seed: int,
     ) -> ModelResponse:
         """Send one non-streaming chat request and normalize its usage."""
-        raise NotImplementedError
+        provider: dict[str, Any] = {
+            "order": [settings.provider],
+            "allow_fallbacks": False,
+            "require_parameters": True,
+            "data_collection": "deny",
+            "zdr": True,
+        }
+        max_price: dict[str, float] = {}
+        if settings.max_price_prompt is not None:
+            max_price["prompt"] = settings.max_price_prompt
+        if settings.max_price_completion is not None:
+            max_price["completion"] = settings.max_price_completion
+        if max_price:
+            provider["max_price"] = max_price
+        payload = {
+            "model": settings.model_id,
+            "messages": list(messages),
+            "temperature": settings.temperature,
+            "seed": seed,
+            "max_tokens": settings.max_tokens,
+            "reasoning": {"effort": settings.reasoning_effort},
+            "stream": False,
+            "provider": provider,
+        }
+        data = _require_json_object(self._post_chat(payload).body, "chat completion")
+
+        choices = data.get("choices")
+        if not isinstance(choices, list) or not choices:
+            raise EvaluationError("the chat response is missing choices")
+        choice = choices[0]
+        if not isinstance(choice, dict):
+            raise EvaluationError("the chat response choice is malformed")
+        if choice.get("finish_reason") == "length":
+            raise EvaluationError("the model response was truncated at the token limit")
+        message = choice.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, str) or not content:
+            raise EvaluationError("the model response content is empty")
+        finish_reason = choice.get("finish_reason")
+        if not isinstance(finish_reason, str) or not finish_reason:
+            raise EvaluationError("the chat response is missing finish_reason")
+
+        raw_model = data.get("model")
+        if not isinstance(raw_model, str) or not raw_model:
+            raise EvaluationError("the chat response is missing the served model")
+        raw_usage = data.get("usage")
+        usage_data: dict[str, Any] = raw_usage if isinstance(raw_usage, dict) else {}
+        raw_provider = data.get("provider")
+        served_provider = raw_provider if isinstance(raw_provider, str) and raw_provider else None
+        if served_provider is None:
+            candidate = usage_data.get("provider_name")
+            if isinstance(candidate, str) and candidate:
+                served_provider = candidate
+        if served_provider is None:
+            raise EvaluationError("the chat response is missing the served provider")
+        if raw_model != settings.model_id:
+            raise EvaluationError(
+                f"served model {raw_model!r} does not match the pinned model {settings.model_id!r}"
+            )
+        if served_provider != settings.provider:
+            raise EvaluationError(
+                f"served provider {served_provider!r} does not match the pinned provider "
+                f"{settings.provider!r}"
+            )
+
+        raw_generation_id = data.get("id")
+        generation_id = (
+            raw_generation_id if isinstance(raw_generation_id, str) and raw_generation_id else None
+        )
+        prompt_tokens = _optional_int(usage_data.get("prompt_tokens"), "usage.prompt_tokens")
+        completion_tokens = _optional_int(
+            usage_data.get("completion_tokens"), "usage.completion_tokens"
+        )
+        total_tokens = _optional_int(usage_data.get("total_tokens"), "usage.total_tokens")
+        cached_tokens = _detail_tokens(usage_data, "prompt_tokens_details", "cached_tokens")
+        reasoning_tokens = _detail_tokens(
+            usage_data, "completion_tokens_details", "reasoning_tokens"
+        )
+        cost_usd = _optional_float(usage_data.get("cost"), "usage.cost")
+        is_byok = _optional_bool(usage_data.get("is_byok"), "usage.is_byok")
+
+        missing_usage = not isinstance(raw_usage, dict)
+        missing_tokens = prompt_tokens is None or completion_tokens is None
+        if missing_usage or missing_tokens or cost_usd is None:
+            if generation_id is None:
+                raise EvaluationError(
+                    "usage or cost is missing and the response has no generation id"
+                )
+            info = self.generation(generation_id)
+            if missing_usage or missing_tokens:
+                prompt_tokens = info.prompt_tokens
+                completion_tokens = info.completion_tokens
+                total_tokens = info.total_tokens
+                if cached_tokens is None:
+                    cached_tokens = info.cached_tokens
+                if reasoning_tokens is None:
+                    reasoning_tokens = info.reasoning_tokens
+                if is_byok is None:
+                    is_byok = info.is_byok
+            if cost_usd is None:
+                cost_usd = info.cost_usd
+
+        if total_tokens is None and prompt_tokens is not None and completion_tokens is not None:
+            total_tokens = prompt_tokens + completion_tokens
+        if prompt_tokens is None or completion_tokens is None or total_tokens is None:
+            raise EvaluationError("usage token counts are missing after the generation lookup")
+        if cost_usd is None:
+            raise EvaluationError("usage cost is missing after the generation lookup")
+        usage = Usage(
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=total_tokens,
+            cached_tokens=cached_tokens,
+            reasoning_tokens=reasoning_tokens,
+            cost_usd=cost_usd,
+            model=raw_model,
+            provider=served_provider,
+            is_byok=is_byok,
+        )
+        validate_usage(usage)
+        return ModelResponse(
+            text=content,
+            finish_reason=finish_reason,
+            usage=usage,
+            generation_id=generation_id,
+        )
 
     def preflight(self, settings: ModelSettings) -> PreflightResult:
         """Fetch the pinned endpoint and key metadata before a live run."""
-        raise NotImplementedError
+        endpoints_url = f"{self._base_url}/models/{settings.model_id}/endpoints"
+        endpoints_response = self._transport.request(
+            "GET", endpoints_url, self._auth_headers(), None, self._timeout_s
+        )
+        if endpoints_response.status != 200:
+            raise EvaluationError(
+                f"model endpoints request failed with HTTP {endpoints_response.status}"
+            )
+        endpoints_payload = _require_json_object(endpoints_response.body, "model endpoints")
+        endpoints_data = endpoints_payload.get("data")
+        if not isinstance(endpoints_data, dict):
+            raise EvaluationError("model endpoints are missing their data object")
+        endpoints = endpoints_data.get("endpoints")
+        if not isinstance(endpoints, list):
+            raise EvaluationError("model endpoints are missing the endpoints list")
+        endpoint: dict[str, Any] | None = None
+        for candidate in endpoints:
+            if not isinstance(candidate, dict):
+                continue
+            if settings.provider in (candidate.get("name"), candidate.get("provider_name")):
+                endpoint = candidate
+                break
+        if endpoint is None:
+            raise EvaluationError(
+                f"the pinned provider {settings.provider!r} is not listed for {settings.model_id!r}"
+            )
+
+        raw_pricing = endpoint.get("pricing")
+        prompt_price: float | None = None
+        completion_price: float | None = None
+        if isinstance(raw_pricing, dict):
+            prompt_price = _optional_price(raw_pricing.get("prompt"), "endpoint prompt price")
+            completion_price = _optional_price(
+                raw_pricing.get("completion"), "endpoint completion price"
+            )
+        raw_quantization = endpoint.get("quantization")
+        quantization = raw_quantization if isinstance(raw_quantization, str) else None
+        raw_parameters = endpoint.get("supported_parameters")
+        supported_parameters = (
+            tuple(item for item in raw_parameters if isinstance(item, str))
+            if isinstance(raw_parameters, list)
+            else ()
+        )
+
+        key_response = self._transport.request(
+            "GET", f"{self._base_url}/key", self._auth_headers(), None, self._timeout_s
+        )
+        if key_response.status != 200:
+            raise EvaluationError(f"key request failed with HTTP {key_response.status}")
+        key_payload = _require_json_object(key_response.body, "key metadata")
+        key_data = key_payload.get("data")
+        if not isinstance(key_data, dict):
+            raise EvaluationError("key metadata is missing its data object")
+        remaining = _optional_price(key_data.get("limit_remaining"), "key limit_remaining")
+        key_limit = _optional_price(key_data.get("limit"), "key limit")
+        if remaining is not None and remaining < _MINIMUM_CREDITS_USD:
+            raise EvaluationError(
+                f"remaining credit ${remaining:.2f} is below the "
+                f"${_MINIMUM_CREDITS_USD:.2f} minimum"
+            )
+        return PreflightResult(
+            model_id=settings.model_id,
+            provider=settings.provider,
+            quantization=quantization,
+            prompt_price_usd=prompt_price,
+            completion_price_usd=completion_price,
+            supported_parameters=supported_parameters,
+            remaining_credits_usd=remaining,
+            key_limit_usd=key_limit,
+        )
 
     def generation(self, generation_id: str) -> GenerationInfo:
         """Fetch provider generation metadata for *generation_id*."""
-        raise NotImplementedError
+        url = f"{self._generation_url}?id={generation_id}"
+        headers = self._auth_headers()
+        for attempt in range(_MAX_RETRIES + 1):
+            try:
+                response = self._transport.request("GET", url, headers, None, self._timeout_s)
+            except (urllib.error.URLError, TimeoutError) as error:
+                if attempt >= _MAX_RETRIES:
+                    raise EvaluationError(
+                        f"generation request failed after {_MAX_RETRIES} retries: {error}"
+                    ) from error
+                time.sleep(_retry_backoff(attempt))
+                continue
+            if response.status == 404:
+                if attempt >= _MAX_RETRIES:
+                    raise EvaluationError(
+                        f"generation metadata was not found after {_MAX_RETRIES} retries"
+                    )
+                time.sleep(_retry_backoff(attempt))
+                continue
+            if response.status != 200:
+                raise EvaluationError(f"generation request failed with HTTP {response.status}")
+            payload = _require_json_object(response.body, "generation metadata")
+            data = payload.get("data")
+            if not isinstance(data, dict):
+                raise EvaluationError("generation metadata is missing its data object")
+            raw_id = data.get("id")
+            prompt_tokens = _optional_int(data.get("tokens_prompt"), "generation.tokens_prompt")
+            completion_tokens = _optional_int(
+                data.get("tokens_completion"), "generation.tokens_completion"
+            )
+            total_tokens = _optional_int(data.get("tokens_total"), "generation.tokens_total")
+            if total_tokens is None and prompt_tokens is not None and completion_tokens is not None:
+                total_tokens = prompt_tokens + completion_tokens
+            cached_value = data.get("tokens_cached")
+            if cached_value is None:
+                cached_value = data.get("native_tokens_cached")
+            reasoning_value = data.get("tokens_reasoning")
+            if reasoning_value is None:
+                reasoning_value = data.get("native_tokens_reasoning")
+            return GenerationInfo(
+                generation_id=raw_id if isinstance(raw_id, str) and raw_id else generation_id,
+                model=_optional_str(data.get("model")),
+                provider=_optional_str(data.get("provider_name")),
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=total_tokens,
+                cached_tokens=_optional_int(cached_value, "generation.tokens_cached"),
+                reasoning_tokens=_optional_int(reasoning_value, "generation.tokens_reasoning"),
+                native_prompt_tokens=_optional_int(
+                    data.get("native_tokens_prompt"), "generation.native_tokens_prompt"
+                ),
+                native_completion_tokens=_optional_int(
+                    data.get("native_tokens_completion"), "generation.native_tokens_completion"
+                ),
+                cost_usd=_optional_float(data.get("total_cost"), "generation.total_cost"),
+                is_byok=_optional_bool(data.get("is_byok"), "generation.is_byok"),
+            )
+        raise EvaluationError("generation request failed without a response")
+
+    def _auth_headers(self) -> dict[str, str]:
+        return {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+        }
+
+    def _post_chat(self, payload: dict[str, Any]) -> HttpResponse:
+        url = f"{self._base_url}/chat/completions"
+        headers = self._auth_headers()
+        body = json.dumps(payload).encode("utf-8")
+        for attempt in range(_MAX_RETRIES + 1):
+            try:
+                response = self._transport.request("POST", url, headers, body, self._timeout_s)
+            except (urllib.error.URLError, TimeoutError) as error:
+                if attempt >= _MAX_RETRIES:
+                    raise EvaluationError(
+                        f"model request failed after {_MAX_RETRIES} retries: {error}"
+                    ) from error
+                time.sleep(_retry_backoff(attempt))
+                continue
+            if response.status == 429 or 500 <= response.status <= 599:
+                if attempt >= _MAX_RETRIES:
+                    raise EvaluationError(
+                        f"model request failed with HTTP {response.status} "
+                        f"after {_MAX_RETRIES} retries"
+                    )
+                time.sleep(_retry_backoff(attempt))
+                continue
+            if response.status != 200:
+                raise EvaluationError(f"model request failed with HTTP {response.status}")
+            return response
+        raise EvaluationError("model request failed without a response")
 
 
 def load_env_file(path: Path) -> dict[str, str]:
     """Parse ``KEY=VALUE`` lines; blank lines and ``#`` comments are ignored."""
-    raise NotImplementedError
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise EvaluationError(f"cannot read {path.name}: not valid UTF-8") from error
+    except OSError as error:
+        raise EvaluationError(f"cannot read {path}: {_io_reason(error)}") from error
+
+    values: dict[str, str] = {}
+    for number, line in enumerate(text.splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        key, separator, value = stripped.partition("=")
+        key = key.strip()
+        if not separator or not key or any(character.isspace() for character in key):
+            raise EvaluationError(f"invalid .env line {number}: expected KEY=VALUE")
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1]
+        values[key] = value
+    return values
 
 
 def openrouter_api_key(env_path: Path | None = None) -> str:
     """Return the API key from the environment, falling back to ``.env``."""
-    raise NotImplementedError
+    existing = os.environ.get(OPENROUTER_ENV_VAR)
+    if existing:
+        return existing
+    path = DEFAULT_ENV_FILE if env_path is None else env_path
+    if not path.is_file():
+        raise EvaluationError(f"{OPENROUTER_ENV_VAR} is not set; add it to the environment or .env")
+    try:
+        values = load_env_file(path)
+    except EvaluationError as error:
+        raise EvaluationError(
+            f"{error}; {OPENROUTER_ENV_VAR} must be set in the environment or .env"
+        ) from error
+    key = values.get(OPENROUTER_ENV_VAR)
+    if not key:
+        raise EvaluationError(f"{OPENROUTER_ENV_VAR} is not set; add it to the environment or .env")
+    return key
 
 
 @dataclass(frozen=True)
@@ -340,29 +706,46 @@ class BudgetTracker:
     """Track per-run and total spend against the frozen budget guards."""
 
     def __init__(self, budget: BudgetSettings) -> None:
-        raise NotImplementedError
+        self._budget = budget
+        self._run_cost = 0.0
+        self._total_cost = 0.0
 
     @property
     def run_cost_usd(self) -> float:
         """Return the accumulated cost for the current run."""
-        raise NotImplementedError
+        return self._run_cost
 
     @property
     def total_cost_usd(self) -> float:
         """Return the accumulated cost across all runs."""
-        raise NotImplementedError
+        return self._total_cost
 
     def start_run(self) -> None:
         """Reset the per-run accumulator before a new run."""
-        raise NotImplementedError
+        self._run_cost = 0.0
 
     def add_usage(self, usage: Usage) -> None:
         """Add one call's cost; missing cost is an error, never zero."""
-        raise NotImplementedError
+        cost = usage.cost_usd
+        if cost is None:
+            raise EvaluationError("usage cost is missing; budget tracking cannot continue")
+        if not math.isfinite(cost) or cost < 0:
+            raise EvaluationError("usage cost must be finite and non-negative")
+        self._run_cost += cost
+        self._total_cost += cost
 
     def check(self) -> None:
         """Raise ``EvaluationError`` when a per-run or total cap is reached."""
-        raise NotImplementedError
+        if self._run_cost >= self._budget.per_run_limit_usd:
+            raise EvaluationError(
+                f"run budget reached: ${self._run_cost:.4f} of "
+                f"${self._budget.per_run_limit_usd:.2f}"
+            )
+        if self._total_cost >= self._budget.internal_limit_usd:
+            raise EvaluationError(
+                f"total budget reached: ${self._total_cost:.4f} of "
+                f"${self._budget.internal_limit_usd:.2f}"
+            )
 
 
 @dataclass(frozen=True)
@@ -394,7 +777,57 @@ def run_canary(
     seed: int = 1001,
 ) -> CanaryResult:
     """Validate the usage basis with three fixed, minimal model calls."""
-    raise NotImplementedError
+    tracker.start_run()
+    canary_settings = replace(settings, max_tokens=1)
+    samples: list[CanarySample] = []
+    bases: set[Literal["native", "normalized"]] = set()
+    for text in CANARY_TEXTS:
+        response = client.complete(
+            ({"role": "user", "content": text},),
+            settings=canary_settings,
+            seed=seed,
+        )
+        validate_usage(response.usage)
+        tracker.add_usage(response.usage)
+        tracker.check()
+
+        cost = response.usage.cost_usd
+        if cost is None or cost <= 0:
+            raise EvaluationError("canary usage cost must be positive")
+        if response.usage.is_byok is not False:
+            raise EvaluationError(
+                "canary usage reports byok; the canary requires provider-billed usage"
+            )
+        prompt_tokens = response.usage.prompt_tokens
+        if prompt_tokens is None:
+            raise EvaluationError("canary usage is missing prompt tokens")
+        if response.generation_id is None:
+            raise EvaluationError("canary response is missing a generation id")
+
+        generation_info = client.generation(response.generation_id)
+        basis: Literal["native", "normalized"]
+        if prompt_tokens == generation_info.native_prompt_tokens:
+            basis = "native"
+        elif prompt_tokens == generation_info.prompt_tokens:
+            basis = "normalized"
+        else:
+            raise EvaluationError(
+                "cannot determine the canary usage basis: the prompt token count matches "
+                "neither the normalized nor the native generation count"
+            )
+        bases.add(basis)
+        samples.append(CanarySample(text=text, usage=response.usage, generation=generation_info))
+
+    if len(bases) != 1:
+        raise EvaluationError("the canary usage basis is inconsistent across samples")
+    return CanaryResult(
+        ok=True,
+        model=settings.model_id,
+        provider=settings.provider,
+        samples=tuple(samples),
+        total_cost_usd=tracker.run_cost_usd,
+        basis=next(iter(bases)),
+    )
 
 
 @dataclass(frozen=True)
@@ -1393,7 +1826,26 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def _run_canary(corpus_path: Path, out_dir: Path) -> int:
     """Run the canary CLI mode and return its exit code."""
-    raise NotImplementedError
+    api_key: str | None = None
+    try:
+        corpus = load_corpus(corpus_path)
+        api_key = openrouter_api_key()
+        client = OpenRouterClient(api_key)
+        client.preflight(corpus.model)
+        tracker = BudgetTracker(corpus.budget)
+        result = run_canary(client, corpus.model, tracker, seed=corpus.model.seeds[0])
+    except EvaluationError as error:
+        message = str(error)
+        if api_key is not None:
+            message = message.replace(api_key, "[redacted]")
+        print(f"canary: {message}", file=sys.stderr)
+        return 2
+
+    print(
+        f"canary: ok; model={result.model}; provider={result.provider}; "
+        f"basis={result.basis}; cost=${result.total_cost_usd:.6f}"
+    )
+    return 0
 
 
 def _run_corpus_validation(corpus_path: Path, out_dir: Path) -> int:
@@ -1996,6 +2448,70 @@ def _diff_hash(relative: str, before: bytes, after: bytes) -> str:
 
 def _cache_ignore(directory: str, names: list[str]) -> set[str]:
     return {name for name in names if name in CACHE_DIR_NAMES}
+
+
+def _require_json_object(body: bytes, label: str) -> dict[str, Any]:
+    try:
+        payload = json.loads(body)
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise EvaluationError(f"{label} is not valid JSON") from error
+    if not isinstance(payload, dict):
+        raise EvaluationError(f"{label} must be a JSON object")
+    return payload
+
+
+def _optional_int(value: Any, label: str) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise EvaluationError(f"{label} must be an integer")
+    return value
+
+
+def _optional_float(value: Any, label: str) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise EvaluationError(f"{label} must be a number")
+    return float(value)
+
+
+def _optional_price(value: Any, label: str) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise EvaluationError(f"{label} must be a number")
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError as error:
+            raise EvaluationError(f"{label} must be a number") from error
+    if not isinstance(value, int | float):
+        raise EvaluationError(f"{label} must be a number")
+    return float(value)
+
+
+def _optional_bool(value: Any, label: str) -> bool | None:
+    if value is None:
+        return None
+    if not isinstance(value, bool):
+        raise EvaluationError(f"{label} must be a boolean")
+    return value
+
+
+def _optional_str(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _detail_tokens(usage: dict[str, Any], details_key: str, field: str) -> int | None:
+    details = usage.get(details_key)
+    if not isinstance(details, dict):
+        return None
+    return _optional_int(details.get(field), f"usage.{details_key}.{field}")
+
+
+def _retry_backoff(attempt: int) -> float:
+    return float(2**attempt)
 
 
 def _io_reason(error: OSError) -> str:
