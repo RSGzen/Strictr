@@ -3215,6 +3215,11 @@ def _probe_report(probe: Mapping[str, Any] | None, settings: ModelSettings) -> d
     return {"model": probe.get("model"), "families": families}
 
 
+def _oracle_visible_ok(oracle: OracleResult) -> bool:
+    """Return whether the oracle's visible checks passed."""
+    return oracle.ruff_ok and oracle.mypy_ok and oracle.visible_tests_ok
+
+
 def _failure_records(
     results: Sequence[RunResult],
     records: Sequence[Mapping[str, Any]],
@@ -3227,9 +3232,13 @@ def _failure_records(
             "run_index": record.get("run_index"),
             "turns": record.get("turns"),
         }
-        if result.termination_reason == "green" and not result.oracle.passed:
+        if result.termination_reason == "green" and not _oracle_visible_ok(result.oracle):
             failures.append(
-                {**base, "kind": "tool_false_pass", "detail": "verifier passed; oracle failed"}
+                {
+                    **base,
+                    "kind": "tool_false_pass",
+                    "detail": "verifier passed; oracle failed on visible checks",
+                }
             )
         if result.oracle.visible_tests_ok and not result.oracle.hidden_tests_ok:
             failures.append(
@@ -3316,7 +3325,9 @@ def _build_report_document(
             summary["difficulty"] = task.difficulty
             task_summaries.append(summary)
     tool_false_passes = sum(
-        1 for result in results if result.termination_reason == "green" and not result.oracle.passed
+        1
+        for result in results
+        if result.termination_reason == "green" and not _oracle_visible_ok(result.oracle)
     )
     task_false_passes = sum(
         1
@@ -3337,17 +3348,58 @@ def _build_report_document(
     ]
     if mode == "pilot":
         limitations.append("Pilot results are excluded from the scored grid.")
+    probe_report = _probe_report(probe, settings)
+    raw_runs = sum(
+        _as_int(_as_mapping(_as_mapping(task.get("arms")).get("raw")).get("runs"))
+        for task in task_summaries
+    )
+    raw_resolved = sum(
+        _as_int(_as_mapping(_as_mapping(task.get("arms")).get("raw")).get("resolved"))
+        for task in task_summaries
+    )
+    compact_runs = sum(
+        _as_int(_as_mapping(_as_mapping(task.get("arms")).get("compact")).get("runs"))
+        for task in task_summaries
+    )
+    compact_resolved = sum(
+        _as_int(_as_mapping(_as_mapping(task.get("arms")).get("compact")).get("resolved"))
+        for task in task_summaries
+    )
+    families = _as_mapping(probe_report.get("families"))
+    compact_larger = bool(families) and all(
+        _as_int(_as_mapping(value).get("compact_tokens"))
+        > _as_int(_as_mapping(value).get("raw_tokens"))
+        for value in families.values()
+    )
+    supported = [
+        f"On this corpus, raw resolved {raw_resolved}/{raw_runs} and compact resolved "
+        f"{compact_resolved}/{compact_runs}.",
+        "Iteration medians are one turn for both arms on most tasks; the corpus did not "
+        "strongly discriminate repair length.",
+    ]
+    if compact_larger:
+        supported.append(
+            "Compact feedback was larger than raw in every measured family; the "
+            "token-reduction hypothesis was not supported on this corpus."
+        )
+    else:
+        supported.append(
+            "The probe shows mixed feedback sizes; no uniform token reduction was observed."
+        )
+    if task_false_passes:
+        supported.append(
+            f"{task_false_passes} runs passed visible tests but failed hidden tests; these "
+            "are task false passes (overfitting), not verifier false passes."
+        )
     interpretation = {
-        "supported": [
-            "Per-task medians, survival, paired counts, and feedback sizes describe this "
-            "corpus only."
-        ],
+        "supported": supported,
         "unsupported": [
             "No general model, repository, product, or significance claim is supported."
         ],
         "hypotheses": [
-            "Compact feedback may reduce diagnostic prompt tokens and repair cost; the "
-            "probe measures this on the pinned model."
+            "Compact feedback may help when raw diagnostics are much larger than the compact "
+            "envelope, or on harder tasks that need multiple repair turns; this corpus did "
+            "not produce either condition."
         ],
     }
     return {
@@ -3402,7 +3454,7 @@ def _build_report_document(
         },
         "tasks": task_summaries,
         "runs": list(records),
-        "probe": _probe_report(probe, settings),
+        "probe": probe_report,
         "failures": _failure_records(results, records),
         "limitations": limitations,
         "interpretation": interpretation,

@@ -4,6 +4,7 @@ import hashlib
 import importlib
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -412,3 +413,33 @@ def test_clear_report_outputs_removes_only_stale_reports(tmp_path: Path) -> None
 )
 def test_report_exit_code_maps_zero_one_and_two(document: dict[str, Any], expected: int) -> None:
     assert bench.report_exit_code(document) == expected
+
+
+@pytest.mark.ac("AC-9")
+def test_hidden_only_failure_is_a_task_false_pass_not_a_tool_false_pass() -> None:
+    base = run_result()
+    result = replace(
+        base,
+        status="unresolved",
+        oracle=replace(base.oracle, hidden_tests_ok=False, passed=False),
+    )
+    record = bench.run_record(result, run_index=0)
+
+    failures = bench._failure_records([result], [record])
+
+    assert [failure["kind"] for failure in failures] == ["task_false_pass"]
+
+
+@pytest.mark.ac("AC-9")
+def test_visible_check_failure_is_a_tool_false_pass() -> None:
+    base = run_result()
+    result = replace(
+        base,
+        status="unresolved",
+        oracle=replace(base.oracle, visible_tests_ok=False, passed=False),
+    )
+    record = bench.run_record(result, run_index=0)
+
+    failures = bench._failure_records([result], [record])
+
+    assert [failure["kind"] for failure in failures] == ["tool_false_pass"]
