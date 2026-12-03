@@ -736,12 +736,11 @@ the end of Phase 2 for each slice, then implement against them in Phase 3.
 Tasks:
 
 - Add the manifest schema and loader with strict validation.
-- Add the first two task fixtures (`T01-syntax-short`, `T02-lint-unused`) with
-  visible tests, hidden tests, reference, cheat, and one mutant each.
 - Add the offline validator and `--validate-corpus`.
 - Add the independent oracle helpers.
 - Unit tests for manifest and validation; acceptance test for a tiny temp
-  corpus.
+  corpus. The real ten-task corpus is authored in WU-4, after the validation
+  framework exists and can reject bad tasks.
 
 Verify:
 
@@ -787,8 +786,8 @@ uv run pytest tests/unit/test_agent_loop_model.py tests/unit/test_agent_loop_acc
 
 Tasks:
 
-- Author the remaining eight tasks with visible tests, hidden tests, reference,
-  cheat, and mutants.
+- Author all ten tasks with visible tests, hidden tests, reference, cheat, and
+  mutants.
 - Run the full offline validation; fix corpus defects.
 - Freeze the task set and record its hash.
 
@@ -856,6 +855,15 @@ branch can be deleted without a migration.
 - [ ] Decide whether to run a Linux smoke. The measured report is Windows.
 - [ ] Decide whether a reduced secondary model check is worth the extra scope;
       default is no.
+
+## ADR impact
+
+No new ADR. The harness is repository tooling under `scripts/`; it does not
+change the verification contract, product module boundaries, or dependencies.
+The model calls are evaluation-only and never enter `src/strictr/`. ADR 0002,
+ADR 0004, and ADR 0007 remain authoritative. Phase 4 updates
+`docs/product/evaluation.md` with the measured method and status; that is a
+living-document update, not an architecture decision.
 
 ## References
 

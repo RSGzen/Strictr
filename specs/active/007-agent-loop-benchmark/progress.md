@@ -8,7 +8,7 @@
 - Frozen tests: none yet
 - Next command: `uv run pytest tests/unit/test_agent_loop_manifest.py -q` after
   the Phase 2 stubs and failing tests exist
-- Spec changes: none
+- Spec changes: 1.1 records the ADR impact check; no new ADR required
 - Open items: exact ten tasks and hidden tests are authored in Phase 2; model
   slug, provider tag, and price revalidated before the measured run; owner
   supplies `OPENROUTER_API_KEY` in `.env` only after the deterministic harness

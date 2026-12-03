@@ -336,6 +336,18 @@ This avoids a patch-application dependency and a second failure mode.
 - The measured report is written on the owner's Windows machine; a Linux smoke
   run is optional and is labeled separately. Do not pool platforms.
 
+## ADR impact
+
+No new ADR is required. This spec adds repository evaluation tooling, test
+data, and a committed evaluation report. It does not add a runtime dependency,
+change the verification contract, or change a product module boundary. The
+OpenRouter calls are evaluation-only and remain outside the `strictr`
+verification path; the product runtime stays LLM-free. ADR 0002 (module
+boundaries), ADR 0004 (verification contract), and ADR 0007 (trust boundary)
+continue to govern the product unchanged. Phase 4 will summarize the measured
+method and result in `docs/product/evaluation.md`; that is a documentation
+update, not an architecture decision.
+
 ## Open questions
 
 Resolved at Phase 1:
@@ -373,3 +385,4 @@ Remaining implementation questions, resolved in Phase 2:
 |---|---|---|---|
 | 2026-12-03 | 0.1 | Initial Phase 1 draft from the model, corpus, loop, and token research | Ge Rui Sen |
 | 2026-12-03 | 1.0 | Owner approved the Phase 1 decisions; spec frozen for stubbing and tests | Ge Rui Sen |
+| 2026-12-03 | 1.1 | Recorded the ADR impact check: no new ADR required; no contract, dependency, or product module boundary changes | Ge Rui Sen |
