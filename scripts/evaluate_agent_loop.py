@@ -96,6 +96,8 @@ _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 _VERIFICATION_TIMEOUT_S = 120
 _MAX_RETRIES = 3
+# The generation row can lag the completion by 8-12 seconds on OpenRouter.
+_GENERATION_RETRIES = 6
 _MINIMUM_CREDITS_USD = 2.0
 
 _SYSTEM_PROMPT = """\
@@ -324,6 +326,14 @@ class ModelClient(Protocol):
 class CanaryClient(ModelClient, Protocol):
     """A model client that can also expose generation metadata."""
 
+    def complete_canary(
+        self,
+        messages: Sequence[dict[str, str]],
+        *,
+        settings: ModelSettings,
+        seed: int,
+    ) -> ModelResponse: ...
+
     def generation(self, generation_id: str) -> GenerationInfo: ...
 
 
@@ -344,6 +354,8 @@ class OpenRouterClient:
         self._base_url = base_url.rstrip("/")
         self._generation_url = generation_url
         self._timeout_s = timeout_s
+        self._allowed_models: set[str] = set()
+        self._allowed_providers: set[str] = set()
 
     def complete(
         self,
@@ -351,6 +363,27 @@ class OpenRouterClient:
         *,
         settings: ModelSettings,
         seed: int,
+    ) -> ModelResponse:
+        """Send one measured non-streaming request; truncation is invalid."""
+        return self._complete(messages, settings=settings, seed=seed, allow_truncated=False)
+
+    def complete_canary(
+        self,
+        messages: Sequence[dict[str, str]],
+        *,
+        settings: ModelSettings,
+        seed: int,
+    ) -> ModelResponse:
+        """Send one usage-only probe; truncated content is acceptable."""
+        return self._complete(messages, settings=settings, seed=seed, allow_truncated=True)
+
+    def _complete(
+        self,
+        messages: Sequence[dict[str, str]],
+        *,
+        settings: ModelSettings,
+        seed: int,
+        allow_truncated: bool,
     ) -> ModelResponse:
         """Send one non-streaming chat request and normalize its usage."""
         provider: dict[str, Any] = {
@@ -385,11 +418,12 @@ class OpenRouterClient:
         choice = choices[0]
         if not isinstance(choice, dict):
             raise EvaluationError("the chat response choice is malformed")
-        if choice.get("finish_reason") == "length":
+        if choice.get("finish_reason") == "length" and not allow_truncated:
             raise EvaluationError("the model response was truncated at the token limit")
         message = choice.get("message")
-        content = message.get("content") if isinstance(message, dict) else None
-        if not isinstance(content, str) or not content:
+        raw_content = message.get("content") if isinstance(message, dict) else None
+        content = raw_content if isinstance(raw_content, str) else ""
+        if not content and not allow_truncated:
             raise EvaluationError("the model response content is empty")
         finish_reason = choice.get("finish_reason")
         if not isinstance(finish_reason, str) or not finish_reason:
@@ -408,11 +442,13 @@ class OpenRouterClient:
                 served_provider = candidate
         if served_provider is None:
             raise EvaluationError("the chat response is missing the served provider")
-        if raw_model != settings.model_id:
+        allowed_models = self._allowed_models or {settings.model_id}
+        if raw_model not in allowed_models:
             raise EvaluationError(
                 f"served model {raw_model!r} does not match the pinned model {settings.model_id!r}"
             )
-        if served_provider != settings.provider:
+        allowed_providers = self._allowed_providers or {settings.provider}
+        if not _provider_matches(served_provider, settings.provider, allowed_providers):
             raise EvaluationError(
                 f"served provider {served_provider!r} does not match the pinned provider "
                 f"{settings.provider!r}"
@@ -501,13 +537,28 @@ class OpenRouterClient:
         for candidate in endpoints:
             if not isinstance(candidate, dict):
                 continue
-            if settings.provider in (candidate.get("name"), candidate.get("provider_name")):
+            if settings.provider in (
+                candidate.get("tag"),
+                candidate.get("name"),
+                candidate.get("provider_name"),
+            ):
                 endpoint = candidate
                 break
         if endpoint is None:
             raise EvaluationError(
                 f"the pinned provider {settings.provider!r} is not listed for {settings.model_id!r}"
             )
+        self._allowed_models = {settings.model_id}
+        self._allowed_providers = {settings.provider}
+        for key in ("tag", "name", "provider_name"):
+            value = endpoint.get(key)
+            if isinstance(value, str) and value:
+                self._allowed_providers.add(value)
+        endpoint_name = endpoint.get("name")
+        if isinstance(endpoint_name, str) and " | " in endpoint_name:
+            canonical = endpoint_name.rsplit(" | ", 1)[1].strip()
+            if "/" in canonical:
+                self._allowed_models.add(canonical)
 
         raw_pricing = endpoint.get("pricing")
         prompt_price: float | None = None
@@ -557,22 +608,22 @@ class OpenRouterClient:
         """Fetch provider generation metadata for *generation_id*."""
         url = f"{self._generation_url}?id={generation_id}"
         headers = self._auth_headers()
-        for attempt in range(_MAX_RETRIES + 1):
+        for attempt in range(_GENERATION_RETRIES):
             try:
                 response = self._transport.request("GET", url, headers, None, self._timeout_s)
             except (urllib.error.URLError, TimeoutError) as error:
-                if attempt >= _MAX_RETRIES:
+                if attempt >= _GENERATION_RETRIES - 1:
                     raise EvaluationError(
-                        f"generation request failed after {_MAX_RETRIES} retries: {error}"
+                        f"generation request failed after {_GENERATION_RETRIES} attempts: {error}"
                     ) from error
-                time.sleep(_retry_backoff(attempt))
+                time.sleep(_generation_backoff(attempt))
                 continue
             if response.status == 404:
-                if attempt >= _MAX_RETRIES:
+                if attempt >= _GENERATION_RETRIES - 1:
                     raise EvaluationError(
-                        f"generation metadata was not found after {_MAX_RETRIES} retries"
+                        f"generation metadata was not found after {_GENERATION_RETRIES} attempts"
                     )
-                time.sleep(_retry_backoff(attempt))
+                time.sleep(_generation_backoff(attempt))
                 continue
             if response.status != 200:
                 raise EvaluationError(f"generation request failed with HTTP {response.status}")
@@ -782,7 +833,7 @@ def run_canary(
     samples: list[CanarySample] = []
     bases: set[Literal["native", "normalized"]] = set()
     for text in CANARY_TEXTS:
-        response = client.complete(
+        response = client.complete_canary(
             ({"role": "user", "content": text},),
             settings=canary_settings,
             seed=seed,
@@ -794,10 +845,6 @@ def run_canary(
         cost = response.usage.cost_usd
         if cost is None or cost <= 0:
             raise EvaluationError("canary usage cost must be positive")
-        if response.usage.is_byok is not False:
-            raise EvaluationError(
-                "canary usage reports byok; the canary requires provider-billed usage"
-            )
         prompt_tokens = response.usage.prompt_tokens
         if prompt_tokens is None:
             raise EvaluationError("canary usage is missing prompt tokens")
@@ -805,6 +852,13 @@ def run_canary(
             raise EvaluationError("canary response is missing a generation id")
 
         generation_info = client.generation(response.generation_id)
+        byok = response.usage.is_byok
+        if byok is None:
+            byok = generation_info.is_byok
+        if byok is not False:
+            raise EvaluationError(
+                "canary usage reports byok; the canary requires provider-billed usage"
+            )
         basis: Literal["native", "normalized"]
         if prompt_tokens == generation_info.native_prompt_tokens:
             basis = "native"
@@ -2218,6 +2272,14 @@ def _missing_tool(output: _CommandOutput) -> bool:
     return output.exit_code != 0 and "No module named" in output.stderr
 
 
+def _provider_matches(served: str, pinned: str, allowed: set[str]) -> bool:
+    if served in allowed:
+        return True
+    served_norm = served.lower().replace("_", "-")
+    pinned_norm = pinned.lower()
+    return served_norm == pinned_norm or served_norm == pinned_norm.split("/")[0]
+
+
 def _first_failing_tier(tiers: list[Any]) -> str | None:
     for tier in tiers:
         if not isinstance(tier, dict) or tier.get("status") != "fail":
@@ -2512,6 +2574,10 @@ def _detail_tokens(usage: dict[str, Any], details_key: str, field: str) -> int |
 
 def _retry_backoff(attempt: int) -> float:
     return float(2**attempt)
+
+
+def _generation_backoff(attempt: int) -> float:
+    return float(min(2**attempt, 8))
 
 
 def _io_reason(error: OSError) -> str:

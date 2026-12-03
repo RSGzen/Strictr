@@ -119,6 +119,14 @@ class ModelClient(Protocol):
 
 
 class CanaryClient(ModelClient, Protocol):
+    def complete_canary(
+        self,
+        messages: Sequence[dict[str, str]],
+        *,
+        settings: ModelSettings,
+        seed: int,
+    ) -> ModelResponse: ...
+
     def generation(self, generation_id: str) -> GenerationInfo: ...
 
 
@@ -716,7 +724,10 @@ Preflight:
 
 Canary:
 
-1. Send two fixed ASCII texts and one code/JSON sample with `max_tokens: 1`.
+1. Send two fixed ASCII texts and one code/JSON sample with `max_tokens: 1`
+   through `complete_canary`. This usage-only path accepts a length-truncated
+   response when usage is present; the measured `complete` path stays strict.
+
 2. Compare `usage.prompt_tokens` with `/generation.tokens_prompt` (normalized)
    and `native_tokens_prompt`; record `basis: native` or `normalized`.
 3. Verify `total_tokens == prompt_tokens + completion_tokens`, cached <= prompt,
