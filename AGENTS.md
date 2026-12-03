@@ -6,10 +6,11 @@ Strictr is a deterministic verification tool for LLM-generated Python code. It
 parses candidate code, runs static checks, optionally runs tests, and returns
 compact machine-readable diagnostics.
 
-Current phase: specs `003-check-command`, `004-verification-hardening`, and
-`005-evaluation-harness` are implemented, merged, and archived. The `strictr
-check` command and the manual evaluation harness are available. There is no
-active spec.
+Current phase: specs `003-check-command`, `004-verification-hardening`,
+`005-evaluation-harness`, and `006-real-repository-parity` are implemented,
+merged, and archived. The `strictr check` command, the explicit `--no-tests`
+skip, the manual evaluation harness, and the real-repository report are
+available. There is no active spec.
 
 ## Read order
 

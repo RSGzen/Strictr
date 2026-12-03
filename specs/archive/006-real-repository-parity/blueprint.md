@@ -1,7 +1,7 @@
 # Blueprint: Real-repository differential parity
 
-- Spec: `specs/active/006-real-repository-parity/spec.md`
-- Status: Phase 4 remediation; Phase 5 re-audit pending
+- Spec: `specs/archive/006-real-repository-parity/spec.md`
+- Status: done; merged as PR #18 at `39c5820` and archived (2026-12-03)
 - Owner: Ge Rui Sen
 
 ## Approach
@@ -620,7 +620,7 @@ the `--no-tests` sentinel test. The real pinned corpus is a manual run, not CI.
   `docs/product/evaluation.md`, the contract, README, CHANGELOG, and run the
   full gate — verify: `uv run ruff format --check .`, `uv run ruff check .`,
   `uv run mypy`, `uv run pytest -q` — AC: AC-4..AC-8.
-- [ ] T-8 (Phase 5): Read-only audit, collect-only, traceability, and PR
+- [x] T-8 (Phase 5): Read-only audit, collect-only, traceability, and PR
   readiness — verify: full gate plus `uv run pytest --collect-only -q` and the
   traceability command from `docs/repo-setup.md` — AC: AC-1..AC-8.
 
@@ -807,5 +807,20 @@ Resolved in this blueprint:
 
 ## Retrospective
 
-Filled at closeout. Record what worked and what did not, especially environment
-setup and corpus selection.
+What worked: pinned real repositories with each project's own tool versions;
+requiring a full raw ruff/mypy run instead of trusting CI; clean-plus-seeded
+comparison; cap-aware multisets; tier and probe latency; and three independent
+read-only audits. The audits caught equal-duplicate false positives, raw-order
+truncation comparison, missing failure-mode coverage, report overclaims, and
+setup errors escaping as tracebacks.
+
+What did not: the Phase 2 freeze did not run the format check, so frozen tests
+needed a format-only addendum; the Poetry seed needed a future import to produce
+exactly one finding; the first truncation comparison used raw order; the report
+limitations lagged the spec; and acquisition copy/archive failures were not
+wrapped initially.
+
+Lesson for later specs: run the complete local gate at test freeze, including
+format; treat corpus fixtures as frozen data and record any correction; compare
+all capped findings in contract order; and write setup/timeout failures into the
+report as explicit errors rather than aborting without evidence.
