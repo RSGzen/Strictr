@@ -18,7 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -32,6 +32,11 @@ DEFAULT_RUNS = 5
 DEFAULT_MAX_TURNS = 8
 DEFAULT_FEEDBACK_CHAR_CAP = 16000
 DEFAULT_REPEATS = 3
+DEFAULT_ENV_FILE = Path(".env")
+
+OPENROUTER_ENV_VAR = "OPENROUTER_API_KEY"
+DEFAULT_OPENROUTER_URL = "https://openrouter.ai/api/v1"
+DEFAULT_GENERATION_URL = f"{DEFAULT_OPENROUTER_URL}/generation"
 
 CACHE_DIR_NAMES = frozenset({"__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache"})
 ALLOWED_FAMILIES = frozenset({"syntax", "lint", "type", "test", "boundary", "mixed"})
@@ -138,9 +143,51 @@ _SUPPRESSION_TOKENS = (
     "os._exit(",
 )
 
+CANARY_TEXTS: tuple[str, ...] = (
+    "The quick brown fox jumps over the lazy dog.",
+    "Pack my box with five dozen liquor jugs.",
+    '{"answer": 42, "valid": true}',
+)
+
 
 class EvaluationError(RuntimeError):
     """Raised when corpus, setup, or report validation cannot continue."""
+
+
+@dataclass(frozen=True)
+class HttpResponse:
+    """One transport response with a status code and raw body."""
+
+    status: int
+    body: bytes
+
+
+class Transport(Protocol):
+    """Replaceable HTTP boundary used by the OpenRouter client."""
+
+    def request(
+        self,
+        method: str,
+        url: str,
+        headers: Mapping[str, str],
+        body: bytes | None,
+        timeout: float,
+    ) -> HttpResponse: ...
+
+
+class UrllibTransport:
+    """Stdlib HTTP transport; the only production network boundary."""
+
+    def request(
+        self,
+        method: str,
+        url: str,
+        headers: Mapping[str, str],
+        body: bytes | None,
+        timeout: float,
+    ) -> HttpResponse:
+        """Send one request with ``urllib.request`` and return its response."""
+        raise NotImplementedError
 
 
 @dataclass(frozen=True)
@@ -169,6 +216,12 @@ class Usage:
     cost_usd: float | None
     model: str
     provider: str
+    is_byok: bool | None = None
+
+
+def validate_usage(usage: Usage) -> None:
+    """Reject inconsistent provider usage; missing fields stay missing."""
+    raise NotImplementedError
 
 
 @dataclass(frozen=True)
@@ -179,6 +232,38 @@ class ModelResponse:
     finish_reason: str
     usage: Usage
     generation_id: str | None
+
+
+@dataclass(frozen=True)
+class GenerationInfo:
+    """Provider generation metadata used when a response omits usage."""
+
+    generation_id: str
+    model: str | None
+    provider: str | None
+    prompt_tokens: int | None
+    completion_tokens: int | None
+    total_tokens: int | None
+    cached_tokens: int | None
+    reasoning_tokens: int | None
+    native_prompt_tokens: int | None
+    native_completion_tokens: int | None
+    cost_usd: float | None
+    is_byok: bool | None = None
+
+
+@dataclass(frozen=True)
+class PreflightResult:
+    """Pinned endpoint and key metadata recorded before live calls."""
+
+    model_id: str
+    provider: str
+    quantization: str | None
+    prompt_price_usd: float | None
+    completion_price_usd: float | None
+    supported_parameters: tuple[str, ...]
+    remaining_credits_usd: float | None
+    key_limit_usd: float | None
 
 
 class ModelClient(Protocol):
@@ -193,6 +278,55 @@ class ModelClient(Protocol):
     ) -> ModelResponse: ...
 
 
+class CanaryClient(ModelClient, Protocol):
+    """A model client that can also expose generation metadata."""
+
+    def generation(self, generation_id: str) -> GenerationInfo: ...
+
+
+class OpenRouterClient:
+    """OpenRouter client with pinned provider routing and usage validation."""
+
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        transport: Transport | None = None,
+        base_url: str = DEFAULT_OPENROUTER_URL,
+        generation_url: str = DEFAULT_GENERATION_URL,
+        timeout_s: float = 120.0,
+    ) -> None:
+        raise NotImplementedError
+
+    def complete(
+        self,
+        messages: Sequence[dict[str, str]],
+        *,
+        settings: ModelSettings,
+        seed: int,
+    ) -> ModelResponse:
+        """Send one non-streaming chat request and normalize its usage."""
+        raise NotImplementedError
+
+    def preflight(self, settings: ModelSettings) -> PreflightResult:
+        """Fetch the pinned endpoint and key metadata before a live run."""
+        raise NotImplementedError
+
+    def generation(self, generation_id: str) -> GenerationInfo:
+        """Fetch provider generation metadata for *generation_id*."""
+        raise NotImplementedError
+
+
+def load_env_file(path: Path) -> dict[str, str]:
+    """Parse ``KEY=VALUE`` lines; blank lines and ``#`` comments are ignored."""
+    raise NotImplementedError
+
+
+def openrouter_api_key(env_path: Path | None = None) -> str:
+    """Return the API key from the environment, falling back to ``.env``."""
+    raise NotImplementedError
+
+
 @dataclass(frozen=True)
 class BudgetSettings:
     """Spending guards for a measured run."""
@@ -200,6 +334,67 @@ class BudgetSettings:
     key_limit_usd: float
     internal_limit_usd: float
     per_run_limit_usd: float
+
+
+class BudgetTracker:
+    """Track per-run and total spend against the frozen budget guards."""
+
+    def __init__(self, budget: BudgetSettings) -> None:
+        raise NotImplementedError
+
+    @property
+    def run_cost_usd(self) -> float:
+        """Return the accumulated cost for the current run."""
+        raise NotImplementedError
+
+    @property
+    def total_cost_usd(self) -> float:
+        """Return the accumulated cost across all runs."""
+        raise NotImplementedError
+
+    def start_run(self) -> None:
+        """Reset the per-run accumulator before a new run."""
+        raise NotImplementedError
+
+    def add_usage(self, usage: Usage) -> None:
+        """Add one call's cost; missing cost is an error, never zero."""
+        raise NotImplementedError
+
+    def check(self) -> None:
+        """Raise ``EvaluationError`` when a per-run or total cap is reached."""
+        raise NotImplementedError
+
+
+@dataclass(frozen=True)
+class CanarySample:
+    """One canary call and its provider usage."""
+
+    text: str
+    usage: Usage
+    generation: GenerationInfo | None = None
+
+
+@dataclass(frozen=True)
+class CanaryResult:
+    """The validated usage basis before the measured grid."""
+
+    ok: bool
+    model: str
+    provider: str
+    samples: tuple[CanarySample, ...]
+    total_cost_usd: float
+    basis: Literal["native", "normalized"]
+
+
+def run_canary(
+    client: CanaryClient,
+    settings: ModelSettings,
+    tracker: BudgetTracker,
+    *,
+    seed: int = 1001,
+) -> CanaryResult:
+    """Validate the usage basis with three fixed, minimal model calls."""
+    raise NotImplementedError
 
 
 @dataclass(frozen=True)
@@ -1174,8 +1369,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.validate_corpus:
         return _run_corpus_validation(args.corpus, args.out)
 
+    if args.canary:
+        return _run_canary(args.corpus, args.out)
+
     for flag, name in (
-        ("canary", "canary"),
         ("probe", "probe"),
         ("pilot", "pilot"),
         ("measure", "measure"),
@@ -1192,6 +1389,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         file=sys.stderr,
     )
     return 2
+
+
+def _run_canary(corpus_path: Path, out_dir: Path) -> int:
+    """Run the canary CLI mode and return its exit code."""
+    raise NotImplementedError
 
 
 def _run_corpus_validation(corpus_path: Path, out_dir: Path) -> int:

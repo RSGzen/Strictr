@@ -118,6 +118,10 @@ class ModelClient(Protocol):
     ) -> ModelResponse: ...
 
 
+class CanaryClient(ModelClient, Protocol):
+    def generation(self, generation_id: str) -> GenerationInfo: ...
+
+
 class Verifier(Protocol):
     def __call__(self, project: Path) -> ArmResult: ...
 
@@ -156,6 +160,40 @@ class Usage:
     cost_usd: float | None
     model: str
     provider: str
+    is_byok: bool | None = None
+
+
+@dataclass(frozen=True)
+class GenerationInfo:
+    generation_id: str
+    model: str | None
+    provider: str | None
+    prompt_tokens: int | None
+    completion_tokens: int | None
+    total_tokens: int | None
+    cached_tokens: int | None
+    reasoning_tokens: int | None
+    native_prompt_tokens: int | None
+    native_completion_tokens: int | None
+    cost_usd: float | None
+    is_byok: bool | None = None
+
+
+@dataclass(frozen=True)
+class CanarySample:
+    text: str
+    usage: Usage
+    generation: GenerationInfo | None = None
+
+
+@dataclass(frozen=True)
+class CanaryResult:
+    ok: bool
+    model: str
+    provider: str
+    samples: tuple[CanarySample, ...]
+    total_cost_usd: float
+    basis: Literal["native", "normalized"]
 
 
 @dataclass(frozen=True)
@@ -541,7 +579,10 @@ Neutrality rules:
 - A format error or rejected edit consumes a turn and returns a fixed,
   arm-neutral message. Two consecutive format errors abandon the run.
 - An identical replacement is a no-op. Two consecutive no-ops abandon the run.
-- `finish_reason == "length"` is treated as a truncated format error.
+- The OpenRouter client raises `EvaluationError` for `finish_reason == "length"`,
+  so a live truncated response invalidates the run and exits 2 per AC-5. The
+  loop still maps a `ModelResponse` with `finish_reason == "length"` from a
+  non-OpenRouter `ModelClient` to a format error defensively.
 
 ## Raw and compact verifiers
 
@@ -659,8 +700,10 @@ Request handling:
   is missing.
 - Fail the run if the returned model/provider/quantization differs from the
   preflight pin, or if usage is missing after the generation lookup.
-- `finish_reason == "length"` is a truncated response; it is a format error, not
-  a pass.
+- `finish_reason == "length"` is an invalid response at the OpenRouter client
+  boundary; `complete()` raises `EvaluationError` rather than returning a
+  partial result. A different `ModelClient` may still return it; the loop
+  handles that defensively as a format error.
 
 Preflight:
 
@@ -674,11 +717,11 @@ Preflight:
 Canary:
 
 1. Send two fixed ASCII texts and one code/JSON sample with `max_tokens: 1`.
-2. Compare `usage.prompt_tokens`, `/generation.tokens_prompt`, and
-   `native_tokens_prompt` against a character baseline.
+2. Compare `usage.prompt_tokens` with `/generation.tokens_prompt` (normalized)
+   and `native_tokens_prompt`; record `basis: native` or `normalized`.
 3. Verify `total_tokens == prompt_tokens + completion_tokens`, cached <= prompt,
    reasoning <= completion, `cost > 0`, and `is_byok == false`.
-4. Exit 2 if the basis is inconsistent or usage is missing.
+4. Exit 2 if the basis is inconsistent, usage is missing, or the usage is BYOK.
 
 Probe:
 
