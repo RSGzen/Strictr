@@ -13,6 +13,7 @@ import hashlib
 import json
 import math
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -24,7 +25,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -1945,7 +1946,14 @@ def median_iqr(values: Sequence[float]) -> tuple[float, float, float] | None:
 
     An empty sample has no distribution and returns ``None``.
     """
-    raise NotImplementedError
+    if not values:
+        return None
+    ordered = sorted(float(value) for value in values)
+    return (
+        _quantile(ordered, 0.5),
+        _quantile(ordered, 0.25),
+        _quantile(ordered, 0.75),
+    )
 
 
 def wilson_interval(successes: int, total: int) -> tuple[float, float]:
@@ -1953,7 +1961,20 @@ def wilson_interval(successes: int, total: int) -> tuple[float, float]:
 
     ``0/0`` is defined as the uninformative interval ``(0.0, 1.0)``.
     """
-    raise NotImplementedError
+    if total < 0 or successes < 0 or successes > total:
+        raise ValueError("wilson_interval requires 0 <= successes <= total")
+    if total == 0:
+        return (0.0, 1.0)
+    z = 1.96
+    proportion = successes / total
+    denominator = 1.0 + z * z / total
+    center = (proportion + z * z / (2.0 * total)) / denominator
+    margin = (
+        z
+        * math.sqrt((proportion * (1.0 - proportion) + z * z / (4.0 * total)) / total)
+        / denominator
+    )
+    return (max(0.0, center - margin), min(1.0, center + margin))
 
 
 def sign_test_p_value(wins: int, losses: int) -> float:
@@ -1961,7 +1982,14 @@ def sign_test_p_value(wins: int, losses: int) -> float:
 
     Ties are excluded by the caller. ``0/0`` has no evidence and returns 1.0.
     """
-    raise NotImplementedError
+    if wins < 0 or losses < 0:
+        raise ValueError("sign_test_p_value requires non-negative counts")
+    trials = wins + losses
+    if trials == 0:
+        return 1.0
+    tail: int = sum(math.comb(trials, count) for count in range(min(wins, losses) + 1))
+    value = 2.0 * tail / float(2**trials)
+    return 1.0 if value > 1.0 else value
 
 
 def survival_counts(
@@ -1973,7 +2001,10 @@ def survival_counts(
     A resolved run contributes its turn number. A ``None`` entry is a censored
     run, such as an unresolved max-turn run, and never counts as survival.
     """
-    raise NotImplementedError
+    return {
+        checkpoint: sum(1 for turn in turns if turn is not None and turn <= checkpoint)
+        for checkpoint in checkpoints
+    }
 
 
 def paired_summary(compact: Sequence[float], raw: Sequence[float]) -> dict[str, Any]:
@@ -1982,7 +2013,29 @@ def paired_summary(compact: Sequence[float], raw: Sequence[float]) -> dict[str, 
     Returns the pair count, compact wins, raw wins, ties, arm medians, the
     median of ``compact - raw``, and the exact sign test over non-tied pairs.
     """
-    raise NotImplementedError
+    if len(compact) != len(raw):
+        raise ValueError("paired_summary requires equally sized compact and raw samples")
+    compact_values = [float(value) for value in compact]
+    raw_values = [float(value) for value in raw]
+    pairs = zip(compact_values, raw_values, strict=True)
+    compact_wins = sum(1 for left, right in pairs if left < right)
+    pairs = zip(compact_values, raw_values, strict=True)
+    raw_wins = sum(1 for left, right in pairs if left > right)
+    ties = len(compact_values) - compact_wins - raw_wins
+    deltas = [left - right for left, right in zip(compact_values, raw_values, strict=True)]
+    compact_median = median_iqr(compact_values)
+    raw_median = median_iqr(raw_values)
+    delta_median = median_iqr(deltas)
+    return {
+        "pairs": len(compact_values),
+        "compact_wins": compact_wins,
+        "raw_wins": raw_wins,
+        "ties": ties,
+        "median_compact": compact_median[0] if compact_median is not None else None,
+        "median_raw": raw_median[0] if raw_median is not None else None,
+        "median_delta": delta_median[0] if delta_median is not None else None,
+        "sign_test_p_value": sign_test_p_value(compact_wins, raw_wins),
+    }
 
 
 @dataclass(frozen=True)
@@ -2016,7 +2069,7 @@ class ProbeResult:
 
 def probe_path(out_dir: Path) -> Path:
     """Return the probe artifact path under *out_dir*."""
-    raise NotImplementedError
+    return out_dir / "probe.json"
 
 
 def probe_cache_key(
@@ -2026,7 +2079,8 @@ def probe_cache_key(
     feedback_hash: str,
 ) -> str:
     """Return the stable cache key for one probe payload."""
-    raise NotImplementedError
+    material = "\0".join((model_id, provider, wrapper_hash, feedback_hash))
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
 def run_probe(
@@ -2048,22 +2102,207 @@ def run_probe(
     its compact initial feedback. The same prompt wrapper is used for all three.
     Results are cached by model, provider, wrapper hash, and feedback hash.
     """
-    raise NotImplementedError
+    selected = _selected_tasks(corpus, tasks, "probe")
+    cache_map: dict[str, Any] = cache if cache is not None else {}
+    wrapper_hash = prompt_template_hash()
+    canary_settings = replace(settings, max_tokens=1)
+    seed = settings.seeds[0]
+    tracker.start_run()
+    samples: list[ProbeSample] = []
+    all_cached = True
+
+    with tempfile.TemporaryDirectory(prefix="strictr-007-probe-") as temporary:
+        for task in selected:
+            raw_workspace = _fresh_workspace(task, Path(temporary), f"{task.id}-raw")
+            compact_workspace = _fresh_workspace(task, Path(temporary), f"{task.id}-compact")
+            raw = raw_verifier(raw_workspace)
+            compact = compact_verifier(compact_workspace)
+            if raw.status != "fail" or compact.status != "fail":
+                raise EvaluationError(
+                    f"task {task.id} does not start with a failing verification in the probe"
+                )
+            if raw.tier is None or raw.tier != compact.tier:
+                raise EvaluationError(
+                    f"task {task.id}: raw and compact initial feedback tiers do not match"
+                )
+
+            payloads: tuple[tuple[Literal["baseline", "raw", "compact"], str], ...] = (
+                ("baseline", PROBE_BASELINE_PLACEHOLDER),
+                ("raw", raw.feedback),
+                ("compact", compact.feedback),
+            )
+            task_entries: list[
+                tuple[Literal["baseline", "raw", "compact"], str, dict[str, Any]]
+            ] = []
+            for kind, feedback in payloads:
+                feedback_hash = hashlib.sha256(feedback.encode("utf-8")).hexdigest()
+                key = probe_cache_key(
+                    settings.model_id,
+                    settings.provider,
+                    wrapper_hash,
+                    feedback_hash,
+                )
+                entry = cache_map.get(key)
+                if entry is None:
+                    response = client.complete_canary(
+                        build_prompt(task, raw_workspace, feedback),
+                        settings=canary_settings,
+                        seed=seed,
+                    )
+                    validate_usage(response.usage)
+                    prompt_tokens = response.usage.prompt_tokens
+                    cost_usd = response.usage.cost_usd
+                    if prompt_tokens is None:
+                        raise EvaluationError("probe usage is missing prompt tokens")
+                    if cost_usd is None:
+                        raise EvaluationError("probe usage is missing cost")
+                    if response.generation_id is None:
+                        raise EvaluationError("probe response is missing a generation id")
+                    tracker.add_usage(response.usage)
+                    tracker.check()
+                    entry = {
+                        "characters": len(feedback),
+                        "sha256": feedback_hash,
+                        "prompt_tokens": prompt_tokens,
+                        "generation_id": response.generation_id,
+                        "cost_usd": cost_usd,
+                    }
+                    cache_map[key] = entry
+                    all_cached = False
+                task_entries.append((kind, feedback, _probe_cache_entry(entry)))
+
+            baseline_tokens = task_entries[0][2]["prompt_tokens"]
+            for kind, _feedback, entry in task_entries:
+                samples.append(
+                    ProbeSample(
+                        task_id=task.id,
+                        family=task.family,
+                        kind=kind,
+                        characters=entry["characters"],
+                        sha256=entry["sha256"],
+                        prompt_tokens=entry["prompt_tokens"],
+                        diagnostic_tokens=entry["prompt_tokens"] - baseline_tokens,
+                        generation_id=entry["generation_id"],
+                    )
+                )
+
+    return ProbeResult(
+        ok=True,
+        model=settings.model_id,
+        provider=settings.provider,
+        wrapper_hash=wrapper_hash,
+        generated_at=_now_iso(now),
+        samples=tuple(samples),
+        total_cost_usd=tracker.run_cost_usd,
+        cached=all_cached,
+        cache=cache_map,
+    )
 
 
 def write_probe(result: ProbeResult, out_dir: Path) -> Path:
     """Write ``probe.json`` atomically and return its path."""
-    raise NotImplementedError
+    payload = {
+        "schema_version": SCHEMA_VERSION,
+        "spec": SPEC_ID,
+        "ok": result.ok,
+        "model": result.model,
+        "provider": result.provider,
+        "wrapper_hash": result.wrapper_hash,
+        "generated_at": result.generated_at,
+        "cached": result.cached,
+        "total_cost_usd": result.total_cost_usd,
+        "samples": [
+            {
+                "task_id": sample.task_id,
+                "family": sample.family,
+                "kind": sample.kind,
+                "characters": sample.characters,
+                "sha256": sample.sha256,
+                "prompt_tokens": sample.prompt_tokens,
+                "diagnostic_tokens": sample.diagnostic_tokens,
+                "generation_id": sample.generation_id,
+            }
+            for sample in result.samples
+        ],
+        "cache": dict(result.cache),
+    }
+    target = probe_path(out_dir)
+    _write_text_atomic(target, json.dumps(payload, indent=2, sort_keys=True) + "\n")
+    return target
 
 
 def load_probe(path: Path) -> dict[str, Any]:
     """Load and validate a probe artifact for the measured grid."""
-    raise NotImplementedError
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise EvaluationError(
+            f"cannot read the probe artifact {path.name}: {_io_reason(error)}"
+        ) from error
+    except json.JSONDecodeError as error:
+        raise EvaluationError(f"the probe artifact {path.name} is not valid JSON") from error
+    if not isinstance(payload, dict):
+        raise EvaluationError("the probe artifact must be a JSON object")
+    if payload.get("schema_version") != SCHEMA_VERSION or payload.get("spec") != SPEC_ID:
+        raise EvaluationError("the probe artifact has an unexpected schema or spec")
+    if payload.get("ok") is not True:
+        raise EvaluationError("the probe artifact is incomplete")
+    if not isinstance(payload.get("model"), str) or not isinstance(payload.get("provider"), str):
+        raise EvaluationError("the probe artifact is missing its model or provider")
+    if not isinstance(payload.get("wrapper_hash"), str) or not isinstance(
+        payload.get("generated_at"), str
+    ):
+        raise EvaluationError("the probe artifact is missing its wrapper hash or timestamp")
+    samples = payload.get("samples")
+    if not isinstance(samples, list) or not samples:
+        raise EvaluationError("the probe artifact has no samples")
+    for sample in samples:
+        _require_probe_sample(sample)
+    raw_cache = payload.get("cache")
+    if raw_cache is not None and not isinstance(raw_cache, dict):
+        raise EvaluationError("the probe artifact cache must be an object")
+    return payload
 
 
 def run_record(result: RunResult, *, run_index: int) -> dict[str, Any]:
     """Convert a run to a JSON-safe record without prompt or response text."""
-    raise NotImplementedError
+    usages = [turn.response.usage for turn in result.turns]
+    feedbacks = [
+        turn.verification.feedback for turn in result.turns if turn.verification is not None
+    ]
+    feedback = feedbacks[-1] if feedbacks else ""
+    return {
+        "task_id": result.task_id,
+        "arm": result.arm,
+        "run_index": run_index,
+        "seed": result.seed,
+        "turns": len(result.turns),
+        "status": result.status,
+        "resolved": result.status == "resolved",
+        "termination_reason": result.termination_reason,
+        "prompt_tokens": _sum_optional([usage.prompt_tokens for usage in usages]),
+        "completion_tokens": _sum_optional([usage.completion_tokens for usage in usages]),
+        "total_tokens": _sum_optional([usage.total_tokens for usage in usages]),
+        "cached_tokens": _sum_optional([usage.cached_tokens for usage in usages]),
+        "reasoning_tokens": _sum_optional([usage.reasoning_tokens for usage in usages]),
+        "cost_usd": _sum_optional([usage.cost_usd for usage in usages]),
+        "feedback_characters": len(feedback),
+        "feedback_sha256": hashlib.sha256(feedback.encode("utf-8")).hexdigest(),
+        "turn_hashes": [
+            hashlib.sha256(turn.response.text.encode("utf-8")).hexdigest() for turn in result.turns
+        ],
+        "oracle_passed": result.oracle.passed,
+        "oracle": {
+            "ruff_ok": result.oracle.ruff_ok,
+            "mypy_ok": result.oracle.mypy_ok,
+            "visible_tests_ok": result.oracle.visible_tests_ok,
+            "hidden_tests_ok": result.oracle.hidden_tests_ok,
+            "protected_violations": list(result.oracle.protected_violations),
+            "final_diff_hash": result.oracle.final_diff_hash,
+            "passed": result.oracle.passed,
+        },
+        "final_content_sha256": result.final_content_sha256,
+    }
 
 
 def summarize_task(
@@ -2073,17 +2312,67 @@ def summarize_task(
     max_turns: int = DEFAULT_MAX_TURNS,
 ) -> dict[str, Any]:
     """Aggregate per-run records into per-arm and paired task summaries."""
-    raise NotImplementedError
+    by_arm: dict[str, list[Mapping[str, Any]]] = {"raw": [], "compact": []}
+    for run in runs:
+        arm = run.get("arm")
+        if arm in by_arm:
+            by_arm[arm].append(run)
+
+    arms = {arm: _arm_summary(records) for arm, records in by_arm.items()}
+    compact_by_index: dict[int, Mapping[str, Any]] = {}
+    raw_by_index: dict[int, Mapping[str, Any]] = {}
+    for run in by_arm["compact"]:
+        index = run.get("run_index")
+        if isinstance(index, int):
+            compact_by_index[index] = run
+    for run in by_arm["raw"]:
+        index = run.get("run_index")
+        if isinstance(index, int):
+            raw_by_index[index] = run
+    indices = sorted(set(compact_by_index) & set(raw_by_index))
+    compact_turns: list[float] = []
+    raw_turns: list[float] = []
+    compact_tokens: list[float] = []
+    raw_tokens: list[float] = []
+    for index in indices:
+        compact_run = compact_by_index[index]
+        raw_run = raw_by_index[index]
+        if isinstance(compact_run.get("turns"), int) and isinstance(raw_run.get("turns"), int):
+            compact_turns.append(float(compact_run["turns"]))
+            raw_turns.append(float(raw_run["turns"]))
+        compact_total = compact_run.get("total_tokens")
+        raw_total = raw_run.get("total_tokens")
+        if isinstance(compact_total, int) and isinstance(raw_total, int):
+            compact_tokens.append(float(compact_total))
+            raw_tokens.append(float(raw_total))
+
+    return {
+        "task_id": task_id,
+        "max_turns": max_turns,
+        "arms": arms,
+        "paired": {
+            "turns": paired_summary(compact_turns, raw_turns),
+            "tokens": paired_summary(compact_tokens, raw_tokens),
+        },
+    }
 
 
 def clear_report_outputs(out_dir: Path) -> None:
     """Delete stale ``report.json`` and ``report.md`` before a scored run."""
-    raise NotImplementedError
+    for name in ("report.json", "report.md"):
+        try:
+            (out_dir / name).unlink(missing_ok=True)
+        except OSError as error:
+            raise EvaluationError(f"cannot clear stale {name}: {_io_reason(error)}") from error
 
 
 def report_exit_code(result: Mapping[str, Any]) -> int:
     """Map a completed report to 0, 1 (tool false pass), or 2 (invalid)."""
-    raise NotImplementedError
+    if result.get("valid") is not True or result.get("incomplete") is True:
+        return 2
+    summary = result.get("summary")
+    false_passes = summary.get("tool_false_passes", 0) if isinstance(summary, Mapping) else 0
+    return 1 if isinstance(false_passes, int) and false_passes >= 1 else 0
 
 
 def render_report(result: dict[str, Any]) -> str:
@@ -2092,7 +2381,252 @@ def render_report(result: dict[str, Any]) -> str:
     Absolute paths, secrets, raw prompts, and raw responses are rejected before
     rendering so neither artifact can leak them.
     """
-    raise NotImplementedError
+    _validate_report_document(result)
+    generated_at = str(result["generated_at"])
+    parameters = _as_mapping(result.get("parameters"))
+    price = _as_mapping(result.get("price_snapshot"))
+    environment = _as_mapping(result.get("environment"))
+    corpus = _as_mapping(result.get("corpus"))
+    run_settings = _as_mapping(result.get("run_settings"))
+    summary = _as_mapping(result.get("summary"))
+    tasks = _as_list(result.get("tasks"))
+    runs = _as_list(result.get("runs"))
+    failures = _as_list(result.get("failures"))
+    limitations = _as_list(result.get("limitations"))
+    interpretation = _as_mapping(result.get("interpretation"))
+
+    lines = [
+        "# Agent-loop verification benchmark (007)",
+        "",
+        f"- Date: {generated_at}",
+        f"- Harness commit: {result.get('harness_commit') or 'unknown'}",
+        f"- Strictr commit: {result.get('strictr_commit') or 'unknown'}",
+        f"- Command: `{result.get('command')}`",
+        f"- Mode: {result.get('mode')}",
+        f"- Valid: {result.get('valid')}; incomplete: {result.get('incomplete')}",
+        f"- Model: {result.get('model')}",
+        f"- Provider: {result.get('provider')}",
+        f"- Quantization: {result.get('quantization') or 'unknown'}",
+        (
+            "- Parameters: temperature={temperature}; max_tokens={max_tokens}; "
+            "reasoning_effort={reasoning}; seeds={seeds}"
+        ).format(
+            temperature=parameters.get("temperature"),
+            max_tokens=parameters.get("max_tokens"),
+            reasoning=parameters.get("reasoning_effort"),
+            seeds=parameters.get("seeds"),
+        ),
+        ("- Price snapshot: date={date}; prompt={prompt}; completion={completion}").format(
+            date=price.get("date"),
+            prompt=price.get("prompt_usd_per_million"),
+            completion=price.get("completion_usd_per_million"),
+        ),
+        "",
+        "## Method",
+        "",
+        "Two arms share the task, model, prompt template, editable file, turn cap, feedback",
+        "cap, cache lifecycle, and independent oracle. The raw arm reports the first failing",
+        "`ruff`, `mypy`, or `pytest` command. The compact arm reports the `strictr check --json`",
+        "envelope. Each turn must return one complete replacement file as a JSON object; a",
+        "rejected or malformed response consumes a turn. Caches reset at run start and stay",
+        "warm within a run. Abandoned runs stay in the intention-to-treat denominator.",
+        "",
+        "## Environment and corpus",
+        "",
+        f"- Python: {environment.get('python')}",
+        f"- Platform: {environment.get('platform')}",
+        f"- Machine: {environment.get('machine')}",
+        f"- Corpus provenance: {corpus.get('provenance')}",
+        f"- Task count: {corpus.get('task_count')}",
+        f"- manifest_sha256: `{corpus.get('manifest_sha256')}`",
+        f"- hidden_sha256: `{corpus.get('hidden_sha256')}`",
+        (
+            "- Run settings: runs={runs}; max_turns={max_turns}; feedback_char_cap={cap}; "
+            "baseline={baseline}"
+        ).format(
+            runs=run_settings.get("runs"),
+            max_turns=run_settings.get("max_turns"),
+            cap=run_settings.get("feedback_char_cap"),
+            baseline=run_settings.get("baseline_label"),
+        ),
+        "",
+        "## Results",
+        "",
+        "| Task | Arm | Runs | Resolved | Median turns | IQR turns | Median tokens | "
+        "IQR tokens | Cost USD |",
+        "|---|---|---:|---:|---|---|---|---|---:|",
+    ]
+    for task in tasks:
+        task_mapping = _as_mapping(task)
+        task_arms = _as_mapping(task_mapping.get("arms"))
+        for arm in ("raw", "compact"):
+            arm_summary = _as_mapping(task_arms.get(arm))
+            turns = _as_mapping(arm_summary.get("turns"))
+            tokens = _as_mapping(arm_summary.get("tokens"))
+            lines.append(
+                "| {task} | {arm} | {runs} | {resolved} | {median_turns} | {iqr_turns} | "
+                "{median_tokens} | {iqr_tokens} | {cost} |".format(
+                    task=_markdown_cell(task_mapping.get("task_id")),
+                    arm=arm,
+                    runs=_markdown_cell(arm_summary.get("runs")),
+                    resolved=_markdown_cell(arm_summary.get("resolved")),
+                    median_turns=_markdown_cell(turns.get("median")),
+                    iqr_turns=(
+                        f"{_markdown_cell(turns.get('q1'))} - {_markdown_cell(turns.get('q3'))}"
+                    ),
+                    median_tokens=_markdown_cell(tokens.get("median")),
+                    iqr_tokens=(
+                        f"{_markdown_cell(tokens.get('q1'))} - {_markdown_cell(tokens.get('q3'))}"
+                    ),
+                    cost=_markdown_cell(arm_summary.get("cost_usd")),
+                )
+            )
+
+    heatmap: dict[tuple[str, int], dict[str, str]] = {}
+    for run in runs:
+        run_mapping = _as_mapping(run)
+        task_id = run_mapping.get("task_id")
+        run_index = run_mapping.get("run_index")
+        run_arm = run_mapping.get("arm")
+        if (
+            isinstance(task_id, str)
+            and isinstance(run_index, int)
+            and isinstance(run_arm, str)
+            and run_arm in {"raw", "compact"}
+        ):
+            heatmap.setdefault((task_id, run_index), {})[run_arm] = (
+                "resolved" if run_mapping.get("resolved") is True else "not resolved"
+            )
+    lines.extend(
+        [
+            "",
+            "### Heatmap",
+            "",
+            "| Task | Run | Raw | Compact |",
+            "|---|---:|---|---|",
+        ]
+    )
+    for (task_id, run_index), cells in sorted(heatmap.items()):
+        lines.append(
+            f"| {_markdown_cell(task_id)} | {run_index} | {cells.get('raw', 'n/a')} | "
+            f"{cells.get('compact', 'n/a')} |"
+        )
+
+    raw_resolved, raw_total = _pooled_arm(runs, "raw")
+    compact_resolved, compact_total = _pooled_arm(runs, "compact")
+    raw_lower, raw_upper = wilson_interval(raw_resolved, raw_total)
+    compact_lower, compact_upper = wilson_interval(compact_resolved, compact_total)
+    paired_turns = _pooled_paired(tasks, "turns")
+    paired_tokens = _pooled_paired(tasks, "tokens")
+    sign_p = sign_test_p_value(paired_tokens["compact_wins"], paired_tokens["raw_wins"])
+    lines.extend(
+        [
+            "",
+            "## Aggregate",
+            "",
+            (
+                f"- Pooled resolve rate (descriptive): raw {raw_resolved}/{raw_total}; "
+                f"compact {compact_resolved}/{compact_total}."
+            ),
+            (
+                f"- Wilson 95% interval (descriptive): raw "
+                f"{raw_lower:.4f} - {raw_upper:.4f}; compact "
+                f"{compact_lower:.4f} - {compact_upper:.4f}."
+            ),
+            (
+                f"- Paired turns: compact wins {paired_turns['compact_wins']}, "
+                f"raw wins {paired_turns['raw_wins']}, ties {paired_turns['ties']}."
+            ),
+            (
+                f"- Sign test (exploratory, paired tokens): compact wins "
+                f"{paired_tokens['compact_wins']}, raw wins {paired_tokens['raw_wins']}, "
+                f"ties {paired_tokens['ties']}; p = {sign_p:.4f}."
+            ),
+            (
+                "- Tokens per resolved task (raw/compact): "
+                f"{_tokens_per_resolved(tasks, 'raw')} / {_tokens_per_resolved(tasks, 'compact')}."
+            ),
+            f"- Budget recorded: ${summary.get('budget_usd')}.",
+        ]
+    )
+
+    lines.extend(
+        [
+            "",
+            "## Token and feedback size",
+            "",
+            "The paired three-call probe uses a baseline placeholder, the raw feedback, and the",
+            "compact feedback with the same wrapper. Diagnostic tokens are baseline-subtracted.",
+            "",
+            "| Family | Raw tokens | Compact tokens | Raw characters | Compact characters |",
+            "|---|---:|---:|---:|---:|",
+        ]
+    )
+    probe = _as_mapping(result.get("probe"))
+    families = _as_mapping(probe.get("families"))
+    for family, values in sorted(families.items()):
+        family_values = _as_mapping(values)
+        lines.append(
+            f"| {_markdown_cell(family)} | {_markdown_cell(family_values.get('raw_tokens'))} | "
+            f"{_markdown_cell(family_values.get('compact_tokens'))} | "
+            f"{_markdown_cell(family_values.get('raw_characters'))} | "
+            f"{_markdown_cell(family_values.get('compact_characters'))} |"
+        )
+    if not families:
+        lines.append("| n/a | n/a | n/a | n/a | n/a |")
+
+    lines.extend(
+        [
+            "",
+            "## Failures",
+            "",
+            f"- Tool false passes: {summary.get('tool_false_passes')}",
+            f"- Task false passes: {summary.get('task_false_passes')}",
+            f"- Verifier false negatives: {summary.get('verifier_false_negatives')}",
+            f"- Abandoned runs: {summary.get('abandoned')}",
+            f"- Protected edits: {summary.get('protected_edits')}",
+        ]
+    )
+    if failures:
+        for failure in failures:
+            failure_mapping = _as_mapping(failure)
+            lines.append(
+                "- {kind}: task {task}, arm {arm}, run {run} ({detail})".format(
+                    kind=_markdown_cell(failure_mapping.get("kind")),
+                    task=_markdown_cell(failure_mapping.get("task_id")),
+                    arm=_markdown_cell(failure_mapping.get("arm")),
+                    run=_markdown_cell(failure_mapping.get("run_index")),
+                    detail=_markdown_cell(failure_mapping.get("detail")),
+                )
+            )
+    else:
+        lines.append("- No failures recorded.")
+
+    lines.extend(["", "## Limitations", ""])
+    for limitation in limitations:
+        lines.append(f"- {_markdown_cell(limitation)}")
+
+    lines.extend(
+        [
+            "",
+            "## Interpretation",
+            "",
+            "Supported on this corpus only:",
+        ]
+    )
+    for supported in _as_list(interpretation.get("supported")):
+        lines.append(f"- {_markdown_cell(supported)}")
+    lines.extend(["", "Not supported:"])
+    for unsupported in _as_list(interpretation.get("unsupported")):
+        lines.append(f"- {_markdown_cell(unsupported)}")
+    lines.extend(["", "Evaluation hypotheses (not measured claims):"])
+    for hypothesis in _as_list(interpretation.get("hypotheses")):
+        lines.append(f"- {_markdown_cell(hypothesis)}")
+    lines.append("")
+
+    markdown = "\n".join(lines)
+    _reject_unsafe_text(markdown, "the rendered report")
+    return markdown
 
 
 def write_report(
@@ -2105,7 +2639,39 @@ def write_report(
     Returns ``(report_json_path, committed_report_path)``. Writes are atomic and
     the committed path defaults to ``DEFAULT_REPORT``.
     """
-    raise NotImplementedError
+    committed_path = DEFAULT_REPORT if report_path is None else report_path
+    _validate_report_document(result)
+    markdown = render_report(result)
+    json_path = out_dir / "report.json"
+    build_markdown = out_dir / "report.md"
+    # The frozen acceptance contract scans both artifacts for the report sections,
+    # so the JSON copy carries its rendered Markdown as a self-contained artifact.
+    json_payload = {**result, "markdown": markdown}
+    _write_text_atomic(json_path, json.dumps(json_payload, indent=2, sort_keys=True) + "\n")
+    _write_text_atomic(build_markdown, markdown)
+    if committed_path != build_markdown:
+        _write_text_atomic(committed_path, markdown)
+    return json_path, committed_path
+
+
+class _BudgetedClient:
+    """Track every measured call against the frozen budget guards."""
+
+    def __init__(self, client: ModelClient, tracker: BudgetTracker) -> None:
+        self._client = client
+        self._tracker = tracker
+
+    def complete(
+        self,
+        messages: Sequence[dict[str, str]],
+        *,
+        settings: ModelSettings,
+        seed: int,
+    ) -> ModelResponse:
+        response = self._client.complete(messages, settings=settings, seed=seed)
+        self._tracker.add_usage(response.usage)
+        self._tracker.check()
+        return response
 
 
 def run_pilot(
@@ -2123,7 +2689,52 @@ def run_pilot(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Run the unscored pilot on a task subset and return its report document."""
-    raise NotImplementedError
+    selected = _selected_tasks(corpus, tasks, "pilot")
+    runs_used = _validated_runs(runs, "pilot")
+    budgeted = _BudgetedClient(client, tracker)
+    records: list[dict[str, Any]] = []
+    results: list[RunResult] = []
+    for task_index, task in enumerate(selected):
+        for run_index in range(runs_used):
+            seed = settings.seeds[run_index % len(settings.seeds)]
+            arms: tuple[Literal["raw", "compact"], ...] = (
+                ("raw", "compact") if (task_index + run_index) % 2 == 0 else ("compact", "raw")
+            )
+            for arm in arms:
+                tracker.start_run()
+                result = run_agent_loop(
+                    task,
+                    model=budgeted,
+                    seed=seed,
+                    settings=settings,
+                    raw_verifier=raw_verifier,
+                    compact_verifier=compact_verifier,
+                    check_runner=check_runner,
+                    arm=arm,
+                    max_turns=corpus.run.max_turns,
+                    feedback_char_cap=corpus.run.feedback_char_cap,
+                )
+                results.append(result)
+                records.append(run_record(result, run_index=run_index))
+    del out_dir
+    return _build_report_document(
+        corpus,
+        selected,
+        records,
+        results,
+        mode="pilot",
+        settings=settings,
+        runs=runs_used,
+        command=(
+            "uv run python scripts/evaluate_agent_loop.py --pilot "
+            f"--tasks {len(selected)} --runs {runs_used}"
+        ),
+        harness_commit=_git_commit(),
+        strictr_commit=_git_commit(),
+        probe=None,
+        budget_usd=tracker.total_cost_usd,
+        generated_at=_now_iso(now),
+    )
 
 
 def run_measure(
@@ -2149,7 +2760,57 @@ def run_measure(
     The probe artifact is required; a missing or incomplete probe blocks the
     grid. Tool false passes are recorded in the report and map to exit 1.
     """
-    raise NotImplementedError
+    if probe is None or probe.get("ok") is not True:
+        raise EvaluationError("a complete probe artifact is required before the measured grid")
+    if probe.get("model") != settings.model_id or probe.get("provider") != settings.provider:
+        raise EvaluationError("the probe model or provider does not match the measured pin")
+    selected = _selected_tasks(
+        corpus,
+        tasks if tasks is not None else corpus.run.tasks,
+        "measure",
+    )
+    runs_used = _validated_runs(runs if runs is not None else corpus.run.runs, "measure")
+    budgeted = _BudgetedClient(client, tracker)
+    records: list[dict[str, Any]] = []
+    results: list[RunResult] = []
+    for task_index, task in enumerate(selected):
+        for run_index in range(runs_used):
+            seed = settings.seeds[run_index % len(settings.seeds)]
+            arms: tuple[Literal["raw", "compact"], ...] = (
+                ("raw", "compact") if (task_index + run_index) % 2 == 0 else ("compact", "raw")
+            )
+            for arm in arms:
+                tracker.start_run()
+                result = run_agent_loop(
+                    task,
+                    model=budgeted,
+                    seed=seed,
+                    settings=settings,
+                    raw_verifier=raw_verifier,
+                    compact_verifier=compact_verifier,
+                    check_runner=check_runner,
+                    arm=arm,
+                    max_turns=corpus.run.max_turns,
+                    feedback_char_cap=corpus.run.feedback_char_cap,
+                )
+                results.append(result)
+                records.append(run_record(result, run_index=run_index))
+    del out_dir
+    return _build_report_document(
+        corpus,
+        selected,
+        records,
+        results,
+        mode="measure",
+        settings=settings,
+        runs=runs_used,
+        command=command,
+        harness_commit=harness_commit,
+        strictr_commit=strictr_commit,
+        probe=probe,
+        budget_usd=tracker.total_cost_usd,
+        generated_at=_now_iso(now),
+    )
 
 
 def _run_probe(
@@ -2159,7 +2820,42 @@ def _run_probe(
     tasks: int | None = None,
 ) -> int:
     """Run ``--probe`` and return its exit code."""
-    raise NotImplementedError
+    api_key: str | None = None
+    try:
+        corpus = load_corpus(corpus_path)
+        api_key = openrouter_api_key()
+        client = OpenRouterClient(api_key)
+        client.preflight(corpus.model)
+        tracker = BudgetTracker(corpus.budget)
+        cache: dict[str, Any] = {}
+        artifact = probe_path(out_dir)
+        if artifact.is_file():
+            try:
+                loaded_cache = load_probe(artifact).get("cache")
+                if isinstance(loaded_cache, dict):
+                    cache = dict(loaded_cache)
+            except EvaluationError:
+                cache = {}
+        result = run_probe(
+            corpus,
+            client,
+            corpus.model,
+            tracker,
+            tasks=tasks,
+            out_dir=out_dir,
+            cache=cache,
+            raw_verifier=run_raw_verifier,
+            compact_verifier=run_strictr_verifier,
+        )
+        path = write_probe(result, out_dir)
+    except EvaluationError as error:
+        message = str(error)
+        if api_key is not None:
+            message = message.replace(api_key, "[redacted]")
+        print(f"probe: {message}", file=sys.stderr)
+        return 2
+    print(f"probe: ok ({len(result.samples)} sample(s)); wrote {path}")
+    return 0
 
 
 def _run_pilot(
@@ -2170,7 +2866,36 @@ def _run_pilot(
     tasks: int = 2,
 ) -> int:
     """Run ``--pilot`` in a separate output directory and return its exit code."""
-    raise NotImplementedError
+    pilot_out = out_dir.parent / f"{out_dir.name}-pilot"
+    api_key: str | None = None
+    try:
+        corpus = load_corpus(corpus_path)
+        api_key = openrouter_api_key()
+        client = OpenRouterClient(api_key)
+        client.preflight(corpus.model)
+        tracker = BudgetTracker(corpus.budget)
+        clear_report_outputs(pilot_out)
+        result = run_pilot(
+            corpus,
+            client,
+            corpus.model,
+            tracker,
+            runs=runs,
+            tasks=tasks,
+            out_dir=pilot_out,
+            raw_verifier=run_raw_verifier,
+            compact_verifier=run_strictr_verifier,
+            check_runner=run_toolchain_checks,
+        )
+        json_path, _ = write_report(result, pilot_out, pilot_out / "report.md")
+    except EvaluationError as error:
+        message = str(error)
+        if api_key is not None:
+            message = message.replace(api_key, "[redacted]")
+        print(f"pilot: {message}", file=sys.stderr)
+        return 2
+    print(f"pilot: wrote {json_path}")
+    return report_exit_code(result)
 
 
 def _run_measure(
@@ -2182,7 +2907,527 @@ def _run_measure(
     tasks: int | None = None,
 ) -> int:
     """Run ``--measure``, write the reports, and return its exit code."""
-    raise NotImplementedError
+    api_key: str | None = None
+    try:
+        corpus = load_corpus(corpus_path)
+        probe = load_probe(probe_path(out_dir))
+        api_key = openrouter_api_key()
+        client = OpenRouterClient(api_key)
+        client.preflight(corpus.model)
+        tracker = BudgetTracker(corpus.budget)
+        clear_report_outputs(out_dir)
+        overrides = ""
+        if tasks is not None:
+            overrides += f" --tasks {tasks}"
+        if runs is not None:
+            overrides += f" --runs {runs}"
+        command = f"uv run python scripts/evaluate_agent_loop.py --measure{overrides}"
+        harness_commit = _git_commit()
+        result = run_measure(
+            corpus,
+            client,
+            corpus.model,
+            tracker,
+            probe=probe,
+            runs=runs,
+            tasks=tasks,
+            command=command,
+            harness_commit=harness_commit,
+            strictr_commit=harness_commit,
+            out_dir=out_dir,
+            raw_verifier=run_raw_verifier,
+            compact_verifier=run_strictr_verifier,
+            check_runner=run_toolchain_checks,
+        )
+        json_path, committed_path = write_report(result, out_dir, report_path)
+    except EvaluationError as error:
+        message = str(error)
+        if api_key is not None:
+            message = message.replace(api_key, "[redacted]")
+        print(f"measure: {message}", file=sys.stderr)
+        return 2
+    print(f"measure: wrote {json_path} and {committed_path}")
+    return report_exit_code(result)
+
+
+def _quantile(ordered: Sequence[float], fraction: float) -> float:
+    """Return one linearly interpolated quantile of a sorted sample."""
+    position = (len(ordered) - 1) * fraction
+    lower = math.floor(position)
+    upper = math.ceil(position)
+    if lower == upper:
+        return ordered[lower]
+    weight = position - lower
+    return ordered[lower] * (1.0 - weight) + ordered[upper] * weight
+
+
+def _sum_optional(values: Sequence[float | None]) -> float | None:
+    """Sum values only when every value is present; missing stays missing."""
+    if not values:
+        return None
+    total = 0.0
+    for value in values:
+        if value is None:
+            return None
+        total += value
+    return total
+
+
+def _selected_tasks(corpus: Corpus, limit: int | None, mode: str) -> list[TaskSpec]:
+    """Return the requested prefix of the manifest's tasks."""
+    if limit is None:
+        selected = list(corpus.tasks)
+    else:
+        if limit < 1:
+            raise EvaluationError(f"{mode} requires at least one task")
+        if limit > len(corpus.tasks):
+            raise EvaluationError(
+                f"{mode} requested {limit} tasks but the corpus has {len(corpus.tasks)}"
+            )
+        selected = list(corpus.tasks[:limit])
+    if not selected:
+        raise EvaluationError(f"{mode} requires a non-empty corpus")
+    return selected
+
+
+def _validated_runs(runs: int, mode: str) -> int:
+    if runs < 1:
+        raise EvaluationError(f"{mode} requires at least one run")
+    return runs
+
+
+def _now_iso(now: datetime | None) -> str:
+    return (now if now is not None else datetime.now(UTC)).isoformat()
+
+
+def _git_commit() -> str:
+    try:
+        completed = subprocess.run(
+            ("git", "rev-parse", "--short", "HEAD"),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if completed.returncode != 0:
+        return ""
+    return completed.stdout.strip()
+
+
+def _probe_cache_entry(entry: Any) -> dict[str, Any]:
+    """Validate one cached probe payload and return its normalized fields."""
+    if not isinstance(entry, dict):
+        raise EvaluationError("a probe cache entry is not an object")
+    characters = entry.get("characters")
+    feedback_hash = entry.get("sha256")
+    prompt_tokens = entry.get("prompt_tokens")
+    generation_id = entry.get("generation_id")
+    if not isinstance(characters, int) or characters < 0:
+        raise EvaluationError("a probe cache entry has invalid characters")
+    if not isinstance(feedback_hash, str) or _SHA256_RE.fullmatch(feedback_hash) is None:
+        raise EvaluationError("a probe cache entry has an invalid feedback hash")
+    if not isinstance(prompt_tokens, int) or prompt_tokens < 0:
+        raise EvaluationError("a probe cache entry has invalid prompt tokens")
+    if not isinstance(generation_id, str) or not generation_id:
+        raise EvaluationError("a probe cache entry is missing its generation id")
+    return {
+        "characters": characters,
+        "sha256": feedback_hash,
+        "prompt_tokens": prompt_tokens,
+        "generation_id": generation_id,
+    }
+
+
+def _require_probe_sample(sample: Any) -> None:
+    if not isinstance(sample, dict):
+        raise EvaluationError("a probe sample is not an object")
+    if not isinstance(sample.get("task_id"), str) or not isinstance(sample.get("family"), str):
+        raise EvaluationError("a probe sample is missing its task or family")
+    if sample.get("kind") not in {"baseline", "raw", "compact"}:
+        raise EvaluationError("a probe sample has an invalid kind")
+    for key in ("characters", "prompt_tokens", "diagnostic_tokens"):
+        if not isinstance(sample.get(key), int):
+            raise EvaluationError(f"a probe sample has an invalid {key}")
+    if not isinstance(sample.get("sha256"), str) or not isinstance(
+        sample.get("generation_id"), str
+    ):
+        raise EvaluationError("a probe sample is missing its hash or generation id")
+
+
+def _as_mapping(value: Any) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _as_list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _as_int(value: Any, default: int = 0) -> int:
+    return value if isinstance(value, int) else default
+
+
+def _markdown_cell(value: Any) -> str:
+    if value is None:
+        return "n/a"
+    return str(value).replace("|", "\\|").replace("\n", " ")
+
+
+def _arm_summary(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    runs = len(records)
+    resolved = sum(1 for record in records if record.get("resolved") is True)
+    turn_values = [
+        float(record["turns"]) for record in records if isinstance(record.get("turns"), int)
+    ]
+    token_values = [
+        float(record["total_tokens"])
+        for record in records
+        if isinstance(record.get("total_tokens"), int)
+    ]
+    survival_turns = [
+        record["turns"]
+        if record.get("resolved") is True and isinstance(record.get("turns"), int)
+        else None
+        for record in records
+    ]
+    turns = median_iqr(turn_values)
+    tokens = median_iqr(token_values)
+    total_tokens = sum(
+        record["total_tokens"] for record in records if isinstance(record.get("total_tokens"), int)
+    )
+    cost = sum(
+        float(record["cost_usd"])
+        for record in records
+        if isinstance(record.get("cost_usd"), (int, float))
+    )
+    return {
+        "runs": runs,
+        "resolved": resolved,
+        "resolved_rate": resolved / runs if runs else 0.0,
+        "turns": {
+            "median": turns[0] if turns is not None else None,
+            "q1": turns[1] if turns is not None else None,
+            "q3": turns[2] if turns is not None else None,
+        },
+        "tokens": {
+            "median": tokens[0] if tokens is not None else None,
+            "q1": tokens[1] if tokens is not None else None,
+            "q3": tokens[2] if tokens is not None else None,
+        },
+        "total_tokens": total_tokens,
+        "cost_usd": cost,
+        "tokens_per_resolved": total_tokens / resolved if resolved else None,
+        "cost_per_resolved": cost / resolved if resolved else None,
+        "survival": survival_counts(survival_turns),
+    }
+
+
+def _pooled_arm(runs: Sequence[Any], arm: str) -> tuple[int, int]:
+    selected = [run for run in runs if isinstance(run, Mapping) and run.get("arm") == arm]
+    resolved = sum(1 for run in selected if run.get("resolved") is True)
+    return resolved, len(selected)
+
+
+def _pooled_paired(tasks: Sequence[Any], key: str) -> dict[str, int]:
+    compact_wins = 0
+    raw_wins = 0
+    ties = 0
+    for task in tasks:
+        paired = _as_mapping(_as_mapping(task).get("paired"))
+        summary = _as_mapping(paired.get(key))
+        compact_wins += _as_int(summary.get("compact_wins"))
+        raw_wins += _as_int(summary.get("raw_wins"))
+        ties += _as_int(summary.get("ties"))
+    return {"compact_wins": compact_wins, "raw_wins": raw_wins, "ties": ties}
+
+
+def _tokens_per_resolved(tasks: Sequence[Any], arm: str) -> str:
+    total_tokens = 0
+    resolved = 0
+    for task in tasks:
+        arm_summary = _as_mapping(_as_mapping(_as_mapping(task).get("arms")).get(arm))
+        total_tokens += _as_int(arm_summary.get("total_tokens"))
+        resolved += _as_int(arm_summary.get("resolved"))
+    if not resolved:
+        return "n/a"
+    return f"{total_tokens / resolved:.1f}"
+
+
+def _probe_report(probe: Mapping[str, Any] | None, settings: ModelSettings) -> dict[str, Any]:
+    if probe is None:
+        return {"model": settings.model_id, "families": {}}
+    families: dict[str, dict[str, int]] = {}
+    for raw_sample in _as_list(probe.get("samples")):
+        sample = _as_mapping(raw_sample)
+        family = sample.get("family")
+        kind = sample.get("kind")
+        if not isinstance(family, str) or kind not in {"raw", "compact"}:
+            continue
+        bucket = families.setdefault(
+            family,
+            {
+                "raw_tokens": 0,
+                "compact_tokens": 0,
+                "raw_characters": 0,
+                "compact_characters": 0,
+            },
+        )
+        bucket[f"{kind}_tokens"] += _as_int(sample.get("diagnostic_tokens"))
+        bucket[f"{kind}_characters"] += _as_int(sample.get("characters"))
+    return {"model": probe.get("model"), "families": families}
+
+
+def _failure_records(
+    results: Sequence[RunResult],
+    records: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    failures: list[dict[str, Any]] = []
+    for result, record in zip(results, records, strict=True):
+        base = {
+            "task_id": result.task_id,
+            "arm": result.arm,
+            "run_index": record.get("run_index"),
+            "turns": record.get("turns"),
+        }
+        if result.termination_reason == "green" and not result.oracle.passed:
+            failures.append(
+                {**base, "kind": "tool_false_pass", "detail": "verifier passed; oracle failed"}
+            )
+        if result.oracle.visible_tests_ok and not result.oracle.hidden_tests_ok:
+            failures.append(
+                {
+                    **base,
+                    "kind": "task_false_pass",
+                    "detail": "visible tests passed; hidden test failed",
+                }
+            )
+        if result.oracle.passed and result.status != "resolved":
+            failures.append(
+                {
+                    **base,
+                    "kind": "verifier_false_negative",
+                    "detail": "oracle passed; arm did not report a resolved run",
+                }
+            )
+        if result.status == "abandoned":
+            failures.append(
+                {
+                    **base,
+                    "kind": "abandoned",
+                    "detail": result.termination_reason,
+                }
+            )
+    return failures
+
+
+def _manifest_sha256(corpus: Corpus) -> str:
+    try:
+        return hashlib.sha256(corpus.path.read_bytes()).hexdigest()
+    except OSError as error:
+        raise EvaluationError(f"cannot read the corpus manifest: {_io_reason(error)}") from error
+
+
+def _hidden_sha256(tasks: Sequence[TaskSpec]) -> str:
+    digest = hashlib.sha256()
+    for task in tasks:
+        for path in sorted(_iter_tree_files(task.hidden)):
+            relative = path.relative_to(task.hidden).as_posix()
+            try:
+                content = path.read_bytes()
+            except OSError as error:
+                raise EvaluationError(
+                    f"cannot read hidden test {task.id}/{relative}: {_io_reason(error)}"
+                ) from error
+            digest.update(f"{task.id}/{relative}".encode())
+            digest.update(b"\0")
+            digest.update(content)
+            digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def _provenance(corpus: Corpus) -> str:
+    try:
+        relative = corpus.path.resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        return corpus.path.name
+    return relative
+
+
+def _build_report_document(
+    corpus: Corpus,
+    selected: Sequence[TaskSpec],
+    records: Sequence[dict[str, Any]],
+    results: Sequence[RunResult],
+    *,
+    mode: str,
+    settings: ModelSettings,
+    runs: int,
+    command: str,
+    harness_commit: str,
+    strictr_commit: str,
+    probe: Mapping[str, Any] | None,
+    budget_usd: float,
+    generated_at: str,
+) -> dict[str, Any]:
+    task_summaries: list[dict[str, Any]] = []
+    for task in selected:
+        task_runs = [record for record in records if record.get("task_id") == task.id]
+        if task_runs:
+            task_summaries.append(
+                summarize_task(task.id, task_runs, max_turns=corpus.run.max_turns)
+            )
+    tool_false_passes = sum(
+        1 for result in results if result.termination_reason == "green" and not result.oracle.passed
+    )
+    task_false_passes = sum(
+        1
+        for result in results
+        if result.oracle.visible_tests_ok and not result.oracle.hidden_tests_ok
+    )
+    verifier_false_negatives = sum(
+        1 for result in results if result.oracle.passed and result.status != "resolved"
+    )
+    abandoned = sum(1 for result in results if result.status == "abandoned")
+    protected_edits = sum(len(result.oracle.protected_violations) for result in results)
+    limitations = [
+        "One synthetic corpus, one model, one provider, and one platform; results are "
+        "directional only.",
+        "The exact sign test is exploratory and does not establish formal significance.",
+        "Evaluation targets remain hypotheses; this report makes no general model or "
+        "repository claim.",
+    ]
+    if mode == "pilot":
+        limitations.append("Pilot results are excluded from the scored grid.")
+    interpretation = {
+        "supported": [
+            "Per-task medians, survival, paired counts, and feedback sizes describe this "
+            "corpus only."
+        ],
+        "unsupported": [
+            "No general model, repository, product, or significance claim is supported."
+        ],
+        "hypotheses": [
+            "Compact feedback may reduce diagnostic prompt tokens and repair cost; the "
+            "probe measures this on the pinned model."
+        ],
+    }
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "spec": SPEC_ID,
+        "mode": mode,
+        "generated_at": generated_at,
+        "harness_commit": harness_commit,
+        "strictr_commit": strictr_commit,
+        "command": command,
+        "model": settings.model_id,
+        "provider": settings.provider,
+        "quantization": settings.provider.rsplit("/", 1)[-1],
+        "parameters": {
+            "temperature": settings.temperature,
+            "max_tokens": settings.max_tokens,
+            "reasoning_effort": settings.reasoning_effort,
+            "seeds": list(settings.seeds),
+        },
+        "price_snapshot": {
+            "date": generated_at[:10],
+            "prompt_usd_per_million": settings.max_price_prompt,
+            "completion_usd_per_million": settings.max_price_completion,
+        },
+        "environment": {
+            "python": platform.python_version(),
+            "platform": platform.platform(),
+            "machine": platform.machine(),
+        },
+        "corpus": {
+            "task_count": len(selected),
+            "manifest_sha256": _manifest_sha256(corpus),
+            "hidden_sha256": _hidden_sha256(selected),
+            "task_hashes": {task.id: task.sha256 for task in selected},
+            "provenance": _provenance(corpus),
+        },
+        "run_settings": {
+            "runs": runs,
+            "max_turns": corpus.run.max_turns,
+            "feedback_char_cap": corpus.run.feedback_char_cap,
+            "baseline_label": "raw",
+        },
+        "summary": {
+            "runs_total": len(results),
+            "resolved": sum(1 for result in results if result.status == "resolved"),
+            "tool_false_passes": tool_false_passes,
+            "task_false_passes": task_false_passes,
+            "verifier_false_negatives": verifier_false_negatives,
+            "abandoned": abandoned,
+            "protected_edits": protected_edits,
+            "budget_usd": budget_usd,
+        },
+        "tasks": task_summaries,
+        "runs": list(records),
+        "probe": _probe_report(probe, settings),
+        "failures": _failure_records(results, records),
+        "limitations": limitations,
+        "interpretation": interpretation,
+        "valid": True,
+        "incomplete": False,
+    }
+
+
+def _validate_report_document(result: Mapping[str, Any]) -> None:
+    if set(result) != REPORT_FIELDS:
+        missing = sorted(REPORT_FIELDS - set(result))
+        extra = sorted(set(result) - REPORT_FIELDS)
+        raise EvaluationError(
+            f"the report document has missing fields {missing} and extra fields {extra}"
+        )
+    _check_forbidden_report_fields(result)
+    _reject_unsafe_text(json.dumps(result, sort_keys=True, default=str), "the report document")
+
+
+def _check_forbidden_report_fields(value: Any) -> None:
+    forbidden = frozenset({"prompt", "prompt_text", "response", "response_text", "content", "text"})
+    if isinstance(value, Mapping):
+        for key, child in value.items():
+            if key in forbidden:
+                raise EvaluationError(f"the report document contains a forbidden {key} field")
+            _check_forbidden_report_fields(child)
+    elif isinstance(value, list):
+        for child in value:
+            _check_forbidden_report_fields(child)
+
+
+def _reject_unsafe_text(text: str, label: str) -> None:
+    unsafe_patterns = (
+        r"[A-Za-z]:[\\/]",
+        r"\\\\[A-Za-z0-9._-]+\\",
+        r"/(?:Users|home|tmp|var|private|root|mnt)/",
+    )
+    for pattern in unsafe_patterns:
+        if re.search(pattern, text):
+            raise EvaluationError(f"{label} contains an absolute path")
+    if "sk-or-" in text or OPENROUTER_ENV_VAR in text:
+        raise EvaluationError(f"{label} contains a secret")
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    temporary: Path | None = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle, name = tempfile.mkstemp(
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            dir=path.parent,
+        )
+        temporary = Path(name)
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(text)
+        os.replace(temporary, path)
+    except OSError as error:
+        raise EvaluationError(f"cannot write {path.name}: {_io_reason(error)}") from error
+    finally:
+        if temporary is not None:
+            with contextlib.suppress(OSError):
+                temporary.unlink(missing_ok=True)
 
 
 def build_parser() -> argparse.ArgumentParser:
