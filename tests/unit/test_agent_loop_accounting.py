@@ -111,6 +111,15 @@ class ScriptedModel:
             raise AssertionError("the canary called the model more times than scripted")
         return self.responses.pop(0)
 
+    def complete_canary(
+        self,
+        messages: Sequence[dict[str, str]],
+        *,
+        settings: bench.ModelSettings,
+        seed: int,
+    ) -> bench.ModelResponse:
+        return self.complete(messages, settings=settings, seed=seed)
+
     def generation(self, generation_id: str) -> bench.GenerationInfo:
         if self.generations:
             return self.generations.pop(0)

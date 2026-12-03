@@ -423,6 +423,22 @@ def test_complete_rejects_empty_or_truncated_content(body: bytes) -> None:
     assert len(transport.calls) == 1
 
 
+@pytest.mark.ac("AC-8")
+def test_complete_canary_accepts_truncated_usage() -> None:
+    transport = FakeTransport(
+        [bench.HttpResponse(200, completion_body(text="", finish_reason="length"))]
+    )
+
+    response = client(transport).complete_canary(
+        ({"role": "user", "content": "hello"},), settings=settings(), seed=1001
+    )
+
+    assert response.finish_reason == "length"
+    assert response.usage.prompt_tokens == 100
+    assert response.usage.cost_usd == pytest.approx(0.0042)
+    assert len(transport.calls) == 1
+
+
 @pytest.mark.ac("AC-5")
 @pytest.mark.ac("AC-8")
 def test_complete_fetches_generation_when_usage_is_missing() -> None:
