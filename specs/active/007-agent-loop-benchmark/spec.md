@@ -185,7 +185,9 @@ This avoids a patch-application dependency and a second failure mode.
   report.
 
 - **AC-2:** WHEN the corpus is validated, each task SHALL be copied to a fresh
-  temporary directory and its caches deleted. The initial raw and Strictr runs
+  temporary directory and its caches deleted. The task tree SHA-256 SHALL match
+  the manifest; a mismatch SHALL be a stale corpus error. The initial raw and
+  Strictr runs
   SHALL both report the declared failing tier and SHALL agree on normalized
   findings. The reference file SHALL pass all raw tiers, visible tests, and
   hidden tests. Hidden tests SHALL fail on the initial state and pass on the
@@ -386,3 +388,4 @@ Remaining implementation questions, resolved in Phase 2:
 | 2026-12-03 | 0.1 | Initial Phase 1 draft from the model, corpus, loop, and token research | Ge Rui Sen |
 | 2026-12-03 | 1.0 | Owner approved the Phase 1 decisions; spec frozen for stubbing and tests | Ge Rui Sen |
 | 2026-12-03 | 1.1 | Recorded the ADR impact check: no new ADR required; no contract, dependency, or product module boundary changes | Ge Rui Sen |
+| 2026-12-03 | 1.2 | AC-2 now requires the task-tree SHA-256 to match the manifest; a mismatch is a stale corpus error | Ge Rui Sen |

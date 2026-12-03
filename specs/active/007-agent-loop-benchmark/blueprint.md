@@ -276,26 +276,44 @@ Validation rules:
 
 `--validate-corpus` runs these checks for every task in a fresh temp copy:
 
-1. **Initial failure.** Raw fail-fast and Strictr both report the declared
+1. **Hash check.** Recompute `task_tree_sha256(task.path)` and compare it with
+   the manifest. A mismatch is a stale corpus error. The hash input is the
+   sorted tuple of `(relative POSIX path, file bytes)` for every file under the
+   task root, excluding `__pycache__`, `.mypy_cache`, `.pytest_cache`, and
+   `.ruff_cache`; each path and content is NUL-separated.
+2. **Initial failure.** Raw fail-fast and Strictr both report the declared
    failing tier and nonzero status. Normalized findings match after path
    normalization. A mismatch is a corpus or product defect; stop.
-2. **Reference pass.** Replace the editable file with `reference/` content.
+3. **Reference pass.** Replace the editable file with `reference/` content.
    Run ruff, mypy, and the full visible suite. All must pass.
-3. **Hidden discrimination.** Copy `hidden/` into `tests/` and run pytest on the
+4. **Hidden discrimination.** Copy `hidden/` into `tests/` and run pytest on the
    initial state: at least one hidden test fails. Replace with the reference:
    all hidden tests pass.
-4. **Cheat rejection.** Replace with `cheat/` content. Visible tests pass;
+5. **Cheat rejection.** Replace with `cheat/` content. Visible tests pass;
    at least one hidden test fails.
-5. **Mutant kills.** For each mutant, visible plus hidden tests fail. A
+6. **Mutant kills.** For each mutant, visible plus hidden tests fail. A
    surviving mutant is a corpus bug; add a hidden test or drop the task.
-6. **Determinism.** Repeat initial and reference three times. Tier statuses and
+7. **Determinism.** Repeat initial and reference three times. Tier statuses and
    test outcomes must be identical.
-7. **Protected files.** No reference, cheat, or mutant changes a protected
+8. **Protected files.** No reference, cheat, or mutant changes a protected
    path. The pristine tree is restored after each check.
 
 Any failure exits 2 and writes `build/eval/007/validation.json` with the reason.
 It never writes a scored report. The full corpus validation is manual and
 offline; CI runs the same logic against a tiny temp corpus.
+
+The validation artifact is:
+
+```json
+{
+  "schema_version": "1",
+  "spec": "007",
+  "ok": false,
+  "results": [
+    {"task_id": "T01-syntax-short", "ok": false, "errors": ["stale corpus: reference missing"]}
+  ]
+}
+```
 
 ## Agent-loop protocol
 
