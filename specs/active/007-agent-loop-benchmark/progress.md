@@ -13,8 +13,8 @@
 - Owner decisions (2026-12-04): the module split is deferred to a follow-up
   refactor; the `AGENTS.md` status update is approved for the post-merge archive
   PR; the added-file protected-path residual is accepted and documented in the
-  blueprint. `specs/archive/` is untouched, and the spec stays active until the
-  PR merges
+  blueprint. Closeout docs are committed at `0c59a50`. `specs/archive/` is
+  untouched, and the spec stays active until the PR merges
 - Frozen tests: WU-1 at `35174e6`; WU-2 at `abdadf8`; WU-3 at `eab7472` plus
   `e318ed1`; WU-4a at `63489c2`; WU-5 at `8a968fd` plus `d09f4fc`; the
   task/tool false-pass and report-evidence addenda are at `cffadc1`/`3ef13b2`
