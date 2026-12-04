@@ -1,21 +1,22 @@
 # Progress: Agent-loop verification benchmark
 
-- Phase: 5 Closeout & Audit (fixes applied; measured grid rerunning)
+- Phase: 5 Closeout & Audit (rerun complete; read-only re-audit pending)
 - Spec: 007
 - Branch: test/007-agent-loop-benchmark
-- Last gate: audit fixes at `b41edda`; full gate 733 passed and 9 skipped;
-  probe regenerated; per-turn/per-call evidence, budget partial report,
-  survival/sensitivity, baseline caveat, and spend scope added. The measured
-  grid is rerunning at `b41edda` so the report provenance and run commit match.
-  The previous report at `cffadc1` remains in history until the rerun replaces
-  it
+- Last gate: reproducible rerun at `b41edda`; report published at `6d24f00`;
+  100 runs, 99 resolved, raw 49/50 and compact 50/50; 0 tool false passes; 1
+  T08 task false pass; compact feedback larger in every family; budget $0.0181;
+  per-turn/per-call evidence, survival, sensitivity, baseline caveat, and spend
+  scope are present; full gate 733 passed and 9 skipped; format, lint, and strict
+  types clean. The only known major audit item is the deferred 4,000-line module
+  split; status/AGENTS updates and added-file protected-path detection also
+  remain
 - Frozen tests: WU-1 at `35174e6`; WU-2 at `abdadf8`; WU-3 at `eab7472` plus
   `e318ed1`; WU-4a at `63489c2`; WU-5 at `8a968fd` plus `d09f4fc`; the
   task/tool false-pass addendum is at `cffadc1`
-- Next command: wait for the rerun, inspect the new report and per-turn
-  evidence, rerun the full gate, then repeat the read-only audit. The module
-  split, `AGENTS.md` status, and added-file protected-path detection remain
-  owner decisions; no merge or archive until the audit is ready
+- Next command: repeat the read-only Phase 5 audit on the reproducible rerun,
+  then decide the module-split/status deferrals with the owner. No merge or
+  archive until the audit is ready
 - Spec changes: 1.1 ADR impact; 1.2 task-tree hash; 1.3 hidden test prefix;
   1.4 third lint task instead of syntax; 1.5 16k output cap
 - Blueprint changes: WU-2/WU-3 public contracts, `FormatError.kind`, outcome and
@@ -147,3 +148,8 @@
   spend scope; a budget stop writes an incomplete partial report. Full gate
   733 passed; probe regenerated; measured grid rerunning at the same commit for
   reproducible provenance.
+- 2026-12-04: Reproducible rerun completed at `b41edda` and the report is
+  published at `6d24f00`: 99/100 resolved, raw 49/50, compact 50/50, one T08
+  task false pass, zero tool false passes, $0.0181 grid spend. Per-turn
+  evidence is present. The report is valid and exits 0. The read-only re-audit
+  is next; the module split remains deferred.
