@@ -1,7 +1,8 @@
 # Blueprint: Agent-loop verification benchmark
 
-Status: Phase 5 fixes applied · Spec: `007-agent-loop-benchmark`
-Last updated: 2026-12-04
+- Spec: `specs/archive/007-agent-loop-benchmark/spec.md`
+- Status: done; merged as PR #20 at `8138d14` and archived (2026-12-04)
+- Owner: Ge Rui Sen
 
 ## Purpose
 
@@ -1091,3 +1092,25 @@ living-document update, not an architecture decision.
 - OpenTelemetry GenAI token conventions: <https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/registry/attributes/gen-ai.md>
 - Strictr 005 report: `docs/product/evaluations/005-parity-latency-baseline.md`
 - Strictr 006 report: `docs/product/evaluations/006-real-repository-parity.md`
+
+## Retrospective
+
+What worked: freezing a ten-task corpus with a tree hash, deriving initial
+findings from the real raw arm, separating visible and hidden tests, and
+validating each task with reference, cheat, and mutant checks. The cache-neutral
+raw baseline, paired token probe, provider-reported cost, per-turn evidence, and
+independent read-only audits made the negative result defensible. The report does
+not claim token or iteration improvements the data does not support.
+
+What did not: the first measured run truncated at 8192 tokens, so the cap was
+raised and truncated runs were made invalid without aborting the grid; the first
+classifier double-counted hidden-only failures as tool false passes; the first
+reports omitted survival, sensitivity, prices, and per-turn evidence; two raw
+T08 runs passed visible tests but failed hidden tests; and the single module grew
+to roughly 4,799 lines, so its split was deferred to a follow-up refactor.
+
+Lesson for later specs: set the output cap with reasoning models in mind and
+record truncation as invalid; persist per-turn evidence from the first measured
+run; separate hidden-only task false passes from tool false passes; budget for a
+module split before the file grows; and report negative results without
+inflating them into a product claim.

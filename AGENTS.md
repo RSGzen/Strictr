@@ -7,9 +7,10 @@ parses candidate code, runs static checks, optionally runs tests, and returns
 compact machine-readable diagnostics.
 
 Current phase: specs `003-check-command`, `004-verification-hardening`,
-`005-evaluation-harness`, and `006-real-repository-parity` are implemented,
-merged, and archived. The `strictr check` command, the explicit `--no-tests`
-skip, the manual evaluation harness, and the real-repository report are
+`005-evaluation-harness`, `006-real-repository-parity`, and
+`007-agent-loop-benchmark` are implemented, merged, and archived. The
+`strictr check` command, the explicit `--no-tests` skip, the manual evaluation
+harness, the real-repository report, and the agent-loop benchmark/report are
 available. There is no active spec.
 
 ## Read order
