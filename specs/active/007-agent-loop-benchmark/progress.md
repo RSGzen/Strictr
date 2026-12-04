@@ -1,6 +1,6 @@
 # Progress: Agent-loop verification benchmark
 
-- Phase: 5 Closeout & Audit (READY subject to owner decisions)
+- Phase: 5 Closeout complete (PR prepared; owner merge pending)
 - Spec: 007
 - Branch: test/007-agent-loop-benchmark
 - Last gate: final read-only audit READY on ACs and evidence at `90252f6`;
@@ -9,17 +9,21 @@
   every family; 5-turn sensitivity recorded; budget $0.0181; full gate 738
   passed and 9 skipped; AC coverage and synthetic traceability green; per-turn
   evidence, UTF-8 bytes, tool versions, actual prices, and per-resolved costs
-  present. Owner decisions remain: module split/deferral, `AGENTS.md` status,
-  and added-file protected-path residual
+  present
+- Owner decisions (2026-12-04): the module split is deferred to a follow-up
+  refactor; the `AGENTS.md` status update is approved for the post-merge archive
+  PR; the added-file protected-path residual is accepted and documented in the
+  blueprint. `specs/archive/` is untouched, and the spec stays active until the
+  PR merges
 - Frozen tests: WU-1 at `35174e6`; WU-2 at `abdadf8`; WU-3 at `eab7472` plus
   `e318ed1`; WU-4a at `63489c2`; WU-5 at `8a968fd` plus `d09f4fc`; the
   task/tool false-pass and report-evidence addenda are at `cffadc1`/`3ef13b2`
-- Next command: owner decision on (1) split the ~4,799-line module or approve a
-  recorded deferral, (2) approve the `AGENTS.md` current-phase update, and (3)
-  accept or implement added-file protected-path detection. Then close out docs,
-  archive, and prepare the PR; the owner merges
+- Next command: owner reviews and merges the prepared PR; then a separate
+  post-merge docs PR archives spec 007 and updates `AGENTS.md`, following the
+  spec 006 precedent
 - Spec changes: 1.1 ADR impact; 1.2 task-tree hash; 1.3 hidden test prefix
-  `test_007_hidden_`; 1.4 third lint task instead of syntax; 1.5 16k output cap
+  `test_007_hidden_`; 1.4 third lint task instead of syntax; 1.5 16k output cap;
+  1.6 closeout decisions
 - Blueprint changes: WU-2/WU-3 public contracts, `FormatError.kind`, outcome and
   termination vocabulary, loop-owned feedback cap, verifier acceptance tests,
   OpenRouter/canary contracts, `Usage.is_byok`, native-basis canary,
@@ -33,9 +37,10 @@
   feedback is larger in every family; raw resolves 48/50 and compact 50/50; the
   two raw T08 failures are hidden-only task false passes, not verifier false
   passes. The report is valid and exits 0; no tool false pass was observed
-- Open items: final read-only audit, spec archive, PR readiness, module split,
-  `AGENTS.md` status, and added-file protected-path coverage. The measured grid
-  spend is $0.0181; probe/canary and the aborted 8192-cap attempt are separate
+- Open items: PR merge, post-merge archive with the `AGENTS.md` status update,
+  and the deferred module-split refactor. The added-file protected-path residual
+  is accepted. The measured grid spend is $0.0181; probe/canary and the aborted
+  8192-cap attempt are separate
 - Live canary: 2026-12-04, model `deepseek/deepseek-v4.1-flash-1017`, pinned
   provider `deepinfra/fp8`, basis `native`, cost `$0.000013`; no scored report
   was written. The key stayed in `.env` and was never printed
@@ -152,3 +157,8 @@
   5-turn sensitivity, tool versions, actual prices, and clean redaction/scope.
   Only owner decisions remain: module split/deferral, `AGENTS.md` status, and
   added-file protected-path residual.
+- 2026-12-04: Owner accepted all three closeout decisions: defer the module
+  split to a follow-up refactor, update `AGENTS.md`, and accept the added-file
+  protected-path residual. Closeout docs, README, spec revision 1.6, and the PR
+  body are prepared. The archive move and `AGENTS.md` update stay post-merge,
+  following the spec 006 precedent.

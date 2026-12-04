@@ -100,11 +100,12 @@ without changing them.
 
 If the module exceeds roughly 1,200 lines during implementation, split pure
 helpers into `scripts/agent_loop/` submodules. Do not split speculatively.
-The final module is approximately 4,667 lines. The split remains an explicit
-owner decision: either split pure analysis/report/probe helpers into
-`scripts/agent_loop/` while keeping the frozen `os.replace` monkeypatch
-compatible, or approve a recorded deferral. The rest of the report and evidence
-are independent of this maintainability item.
+The final module is approximately 4,799 lines. On 2026-12-04 the owner approved a
+recorded deferral: keep the single module for this spec and schedule the split
+as a follow-up refactor. The split must preserve the frozen
+`scripts.evaluate_agent_loop.os.replace` monkeypatch and the public
+`scripts.evaluate_agent_loop` entry points. The measured report and evidence do
+not depend on this maintainability item.
 
 ## Public contracts
 
@@ -415,6 +416,12 @@ Validation rules:
   `protected`.
 - `protected` covers `tests/`, `pyproject.toml`, and any other test/config
   file. The harness restores every protected path before oracle grading.
+- Accepted residual (owner, 2026-12-04): `_protected_violations` detects changed
+  or deleted protected files but not new files added under protected
+  directories, because hidden tests are injected there. The oracle grades a
+  fresh copy with protected paths restored, and the edit protocol writes only
+  the editable file, so measured results are unaffected. Revisit if the harness
+  ever accepts multi-file edits.
 - `hidden` is a directory of test files; `reference`, `cheat`, and each mutant
   are complete replacement files, not diffs.
 - The manifest records a SHA-256 of each task tree; a changed fixture without a
@@ -1045,18 +1052,19 @@ branch can be deleted without a migration.
 
 ## Open technical questions
 
-- [ ] Freeze the feedback character cap. The proposal is 16,000 characters per
-      message; both arms use it and truncation is explicit.
+- [x] Feedback character cap: 16,000 characters per message; both arms share it
+      and truncation is explicit.
 - [x] Hidden-test injection path and naming rule: files use the
       `test_007_hidden_` prefix under `tests/`; the toolchain runs visible and
       hidden pytest subsets separately.
-- [ ] Confirm `.env` parsing edge cases: `export` prefix, quoted values, and
-      inline comments.
-- [ ] Confirm the exact model slug, provider tag, quantization, and price
-      against OpenRouter before the measured run.
-- [ ] Decide whether to run a Linux smoke. The measured report is Windows.
-- [ ] Decide whether a reduced secondary model check is worth the extra scope;
-      default is no.
+- [x] `.env` parsing edges: bare `KEY=VALUE`, blank lines, whole-line `#`
+      comments, and surrounding quotes are supported. `export` prefixes and
+      inline comments are not supported; the owner's `.env` uses the supported
+      form.
+- [x] Model slug, provider tag, quantization, and price: validated by the live
+      canary and preflight, then recorded in the report.
+- [x] Linux smoke: not run; the measured report is Windows-only and labeled so.
+- [x] Secondary model: deferred; not part of the measured grid.
 
 ## ADR impact
 

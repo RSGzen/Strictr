@@ -402,3 +402,4 @@ Remaining implementation questions, resolved in Phase 2:
 | 2026-12-04 | 1.3 | Hidden test files use the `test_007_hidden_` prefix so the toolchain can separate visible and hidden runs | Ge Rui Sen |
 | 2026-12-04 | 1.4 | Replace the syntax control with a third lint task; the raw baseline has no Tier 0 equivalent, so syntax parity is not measurable in this benchmark | Ge Rui Sen |
 | 2026-12-04 | 1.5 | Raise `max_tokens` to 16384 after a live measured run truncated at 8192; a truncated run is recorded as invalid and does not abort the grid | Ge Rui Sen |
+| 2026-12-04 | 1.6 | Closeout decisions: approve the module-split deferral as a follow-up refactor, accept the added-file protected-path residual, and update `AGENTS.md` in the post-merge archive PR | Ge Rui Sen |
