@@ -196,6 +196,10 @@ class EvaluationError(RuntimeError):
     """Raised when corpus, setup, or report validation cannot continue."""
 
 
+class BudgetExceededError(EvaluationError):
+    """Raised when a configured spend cap is reached."""
+
+
 @dataclass(frozen=True)
 class HttpResponse:
     """One transport response with a status code and raw body."""
@@ -821,14 +825,14 @@ class BudgetTracker:
         self._total_cost += cost
 
     def check(self) -> None:
-        """Raise ``EvaluationError`` when a per-run or total cap is reached."""
+        """Raise ``BudgetExceededError`` when a per-run or total cap is reached."""
         if self._run_cost >= self._budget.per_run_limit_usd:
-            raise EvaluationError(
+            raise BudgetExceededError(
                 f"run budget reached: ${self._run_cost:.4f} of "
                 f"${self._budget.per_run_limit_usd:.2f}"
             )
         if self._total_cost >= self._budget.internal_limit_usd:
-            raise EvaluationError(
+            raise BudgetExceededError(
                 f"total budget reached: ${self._total_cost:.4f} of "
                 f"${self._budget.internal_limit_usd:.2f}"
             )
@@ -1081,6 +1085,7 @@ class RunResult:
     turns: tuple[TurnRecord, ...]
     oracle: OracleResult
     final_content_sha256: str
+    initial_verification: ArmResult | None = None
 
 
 class Verifier(Protocol):
@@ -1548,10 +1553,11 @@ def run_agent_loop(
                 f"initial {arm} verification ended with {initial.status}, not fail"
             )
 
+        initial_verification = _cap_result(initial, feedback_char_cap)
         messages = build_prompt(
             task,
             workspace,
-            _cap_result(initial, feedback_char_cap).feedback,
+            initial_verification.feedback,
         )
         records: list[TurnRecord] = []
         termination: Literal[
@@ -1694,6 +1700,7 @@ def run_agent_loop(
         turns=tuple(records),
         oracle=oracle,
         final_content_sha256=hashlib.sha256(final_bytes).hexdigest(),
+        initial_verification=initial_verification,
     )
 
 
@@ -2264,6 +2271,20 @@ def load_probe(path: Path) -> dict[str, Any]:
     return payload
 
 
+def _usage_record(usage: Usage) -> dict[str, Any]:
+    return {
+        "prompt_tokens": usage.prompt_tokens,
+        "completion_tokens": usage.completion_tokens,
+        "total_tokens": usage.total_tokens,
+        "cached_tokens": usage.cached_tokens,
+        "reasoning_tokens": usage.reasoning_tokens,
+        "cost_usd": usage.cost_usd,
+        "model": usage.model,
+        "provider": usage.provider,
+        "is_byok": usage.is_byok,
+    }
+
+
 def run_record(result: RunResult, *, run_index: int) -> dict[str, Any]:
     """Convert a run to a JSON-safe record without prompt or response text."""
     usages = [turn.response.usage for turn in result.turns]
@@ -2271,6 +2292,8 @@ def run_record(result: RunResult, *, run_index: int) -> dict[str, Any]:
         turn.verification.feedback for turn in result.turns if turn.verification is not None
     ]
     feedback = feedbacks[-1] if feedbacks else ""
+    initial = result.initial_verification
+    initial_feedback = initial.feedback if initial is not None else ""
     return {
         "task_id": result.task_id,
         "arm": result.arm,
@@ -2288,8 +2311,41 @@ def run_record(result: RunResult, *, run_index: int) -> dict[str, Any]:
         "cost_usd": _sum_optional([usage.cost_usd for usage in usages]),
         "feedback_characters": len(feedback),
         "feedback_sha256": hashlib.sha256(feedback.encode("utf-8")).hexdigest(),
+        "initial_feedback_characters": len(initial_feedback),
+        "initial_feedback_sha256": hashlib.sha256(initial_feedback.encode("utf-8")).hexdigest(),
+        "initial_status": initial.status if initial is not None else None,
+        "initial_tier": initial.tier if initial is not None else None,
+        "initial_truncated": initial.truncated if initial is not None else None,
         "turn_hashes": [
             hashlib.sha256(turn.response.text.encode("utf-8")).hexdigest() for turn in result.turns
+        ],
+        "turn_records": [
+            {
+                "turn": turn.turn,
+                "outcome": turn.outcome,
+                "edit_path": turn.edit.path if turn.edit is not None else None,
+                "verification_status": (
+                    turn.verification.status if turn.verification is not None else None
+                ),
+                "verification_tier": (
+                    turn.verification.tier if turn.verification is not None else None
+                ),
+                "verification_truncated": (
+                    turn.verification.truncated if turn.verification is not None else None
+                ),
+                "feedback_characters": (
+                    len(turn.verification.feedback) if turn.verification is not None else 0
+                ),
+                "feedback_sha256": hashlib.sha256(
+                    (turn.verification.feedback if turn.verification is not None else "").encode(
+                        "utf-8"
+                    )
+                ).hexdigest(),
+                "generation_id": turn.response.generation_id,
+                "finish_reason": turn.response.finish_reason,
+                "usage": _usage_record(turn.response.usage),
+            }
+            for turn in result.turns
         ],
         "oracle_passed": result.oracle.passed,
         "oracle": {
@@ -2512,6 +2568,30 @@ def render_report(result: dict[str, Any]) -> str:
             f"{cells.get('compact', 'n/a')} |"
         )
 
+    lines.extend(
+        [
+            "",
+            "## Survival",
+            "",
+            "Resolved runs by turn checkpoint (ITT; censored runs are not counted):",
+            "",
+            "| Task | Arm | 1 | 2 | 3 | 5 | 8 |",
+            "|---|---|---:|---:|---:|---:|---:|",
+        ]
+    )
+    for task in tasks:
+        task_mapping = _as_mapping(task)
+        arms = _as_mapping(task_mapping.get("arms"))
+        for arm in ("raw", "compact"):
+            arm_values = _as_mapping(arms.get(arm))
+            survival = _as_mapping(arm_values.get("survival"))
+            lines.append(
+                f"| {_markdown_cell(task_mapping.get('task_id'))} | {arm} | "
+                f"{_markdown_cell(survival.get('1'))} | {_markdown_cell(survival.get('2'))} | "
+                f"{_markdown_cell(survival.get('3'))} | {_markdown_cell(survival.get('5'))} | "
+                f"{_markdown_cell(survival.get('8'))} |"
+            )
+
     raw_resolved, raw_total = _pooled_arm(runs, "raw")
     compact_resolved, compact_total = _pooled_arm(runs, "compact")
     raw_lower, raw_upper = wilson_interval(raw_resolved, raw_total)
@@ -2549,6 +2629,29 @@ def render_report(result: dict[str, Any]) -> str:
             f"- Budget recorded: ${summary.get('budget_usd')}.",
         ]
     )
+
+    abandoned = summary.get("abandoned")
+    lines.extend(
+        [
+            "",
+            "## Sensitivity",
+            "",
+            (
+                f"Intention-to-treat includes all {summary.get('runs_total')} runs; "
+                f"abandoned runs: {abandoned}."
+            ),
+        ]
+    )
+    if abandoned == 0:
+        lines.append(
+            "No infrastructure failures were excluded; the pre-registered sensitivity "
+            "analysis equals intention-to-treat."
+        )
+    else:
+        lines.append(
+            "Sensitivity excluding only pre-registered infrastructure failures is not "
+            "separately reported; the ITT result is the primary estimate."
+        )
 
     lines.extend(
         [
@@ -2774,8 +2877,14 @@ def run_measure(
     records: list[dict[str, Any]] = []
     results: list[RunResult] = []
     invalid_runs: list[dict[str, Any]] = []
+    budget_stop: BudgetExceededError | None = None
+    stopped = False
     for task_index, task in enumerate(selected):
+        if stopped:
+            break
         for run_index in range(runs_used):
+            if stopped:
+                break
             seed = settings.seeds[run_index % len(settings.seeds)]
             arms: tuple[Literal["raw", "compact"], ...] = (
                 ("raw", "compact") if (task_index + run_index) % 2 == 0 else ("compact", "raw")
@@ -2795,6 +2904,10 @@ def run_measure(
                         max_turns=corpus.run.max_turns,
                         feedback_char_cap=corpus.run.feedback_char_cap,
                     )
+                except BudgetExceededError as error:
+                    budget_stop = error
+                    stopped = True
+                    break
                 except EvaluationError as error:
                     message = str(error)
                     if (
@@ -2831,15 +2944,20 @@ def run_measure(
         budget_usd=tracker.total_cost_usd,
         generated_at=_now_iso(now),
     )
-    if invalid_runs:
+    if invalid_runs or budget_stop is not None:
         document["valid"] = False
         document["incomplete"] = True
         summary = document.get("summary")
         if isinstance(summary, dict):
-            summary["invalid_runs"] = len(invalid_runs)
+            if invalid_runs:
+                summary["invalid_runs"] = len(invalid_runs)
+            if budget_stop is not None:
+                summary["budget_stop"] = str(budget_stop)
         failures = document.get("failures")
         if isinstance(failures, list):
             failures.extend(invalid_runs)
+            if budget_stop is not None:
+                failures.append({"kind": "budget_stop", "detail": str(budget_stop)})
     return document
 
 
@@ -3345,6 +3463,10 @@ def _build_report_document(
         "The exact sign test is exploratory and does not establish formal significance.",
         "Evaluation targets remain hypotheses; this report makes no general model or "
         "repository claim.",
+        "The raw baseline is a cache-neutral fail-fast chain, not the raw-warm daemon "
+        "chain; a warm-chain comparison was not measured.",
+        "Grid spend is recorded in the summary; probe, canary, and the aborted 8192-cap "
+        "attempt are separate and not included.",
     ]
     if mode == "pilot":
         limitations.append("Pilot results are excluded from the scored grid.")

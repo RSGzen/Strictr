@@ -153,7 +153,7 @@ def write_corpus(root: Path) -> Path:
     return manifest
 
 
-def chat_body() -> bytes:
+def chat_body(*, cost: float = 0.001) -> bytes:
     """Build one OpenRouter chat body that returns the reference repair."""
     content = json.dumps({"path": EDITABLE, "content": REFERENCE_SOURCE})
     payload = {
@@ -170,7 +170,7 @@ def chat_body() -> bytes:
             "prompt_tokens": 100,
             "completion_tokens": 20,
             "total_tokens": 120,
-            "cost": 0.001,
+            "cost": cost,
             "provider_name": PROVIDER,
             "is_byok": False,
             "prompt_tokens_details": {"cached_tokens": 0},
@@ -360,6 +360,33 @@ def test_pilot_writes_only_its_separate_directory(
     assert "pilot" in (pilot_out / "report.md").read_text(encoding="utf-8").lower()
     assert_no_scored_report(out_dir, committed)
     assert not (out_dir / "probe.json").exists()
+
+
+@pytest.mark.ac("AC-8")
+@pytest.mark.ac("AC-10")
+def test_measure_budget_stop_writes_an_incomplete_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, out_dir, committed, _ = prepare(tmp_path, monkeypatch)
+    assert bench.main(["--probe", "--tasks", "1"]) == 0
+
+    def high_cost_route(method: str, url: str) -> bench.HttpResponse:
+        if url.endswith("/chat/completions"):
+            return bench.HttpResponse(200, chat_body(cost=0.6))
+        return successful_route(method, url)
+
+    high_transport = RouteTransport(high_cost_route)
+    monkeypatch.setattr(bench, "UrllibTransport", lambda: high_transport)
+
+    exit_code = bench.main(["--measure", "--tasks", "1", "--runs", "1"])
+
+    assert exit_code == 2
+    payload = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    assert payload["valid"] is False
+    assert payload["incomplete"] is True
+    assert "budget" in payload["summary"]["budget_stop"].lower()
+    assert (out_dir / "report.md").is_file()
+    assert committed.is_file()
 
 
 @pytest.mark.ac("AC-9")

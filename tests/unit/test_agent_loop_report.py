@@ -283,6 +283,8 @@ def test_markdown_report_contains_every_required_section() -> None:
         TASK_ID,
         "Heatmap",
         "## Aggregate",
+        "## Survival",
+        "## Sensitivity",
         "Wilson",
         "Sign test",
         "## Token",
@@ -428,6 +430,36 @@ def test_hidden_only_failure_is_a_task_false_pass_not_a_tool_false_pass() -> Non
     failures = bench._failure_records([result], [record])
 
     assert [failure["kind"] for failure in failures] == ["task_false_pass"]
+
+
+@pytest.mark.ac("AC-3")
+def test_run_record_persists_initial_and_per_turn_evidence() -> None:
+    base = run_result()
+    initial = bench.ArmResult(
+        status="fail",
+        tier="tier1-ruff",
+        feedback=FEEDBACK,
+        exit_code=1,
+        duration_ms=1,
+        truncated=False,
+    )
+    result = replace(base, initial_verification=initial)
+
+    record = bench.run_record(result, run_index=0)
+
+    assert record["initial_status"] == "fail"
+    assert record["initial_tier"] == "tier1-ruff"
+    assert record["initial_feedback_characters"] == len(FEEDBACK)
+    assert record["initial_feedback_sha256"] == hashlib.sha256(FEEDBACK.encode()).hexdigest()
+    turn = record["turn_records"][0]
+    assert turn["outcome"] == "green"
+    assert turn["generation_id"] == "gen-1"
+    assert turn["finish_reason"] == "stop"
+    assert turn["usage"]["total_tokens"] == 120
+    assert turn["feedback_characters"] == len(FEEDBACK)
+    serialized = json.dumps(record)
+    assert FEEDBACK not in serialized
+    assert RESPONSE_SENTINEL not in serialized
 
 
 @pytest.mark.ac("AC-9")
