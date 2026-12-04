@@ -9,8 +9,9 @@
 - Last gate: final read-only audit READY on ACs and evidence at `90252f6`;
   final report at `3ef13b2`; 100 runs, 98 resolved, raw 48/50 and compact 50/50;
   0 tool false passes; 2 T08 raw task false passes; compact feedback larger in
-  every family; 5-turn sensitivity recorded; budget $0.0181. Archive gate:
-  738 passed, 9 skipped; format, lint, strict types, and traceability ok
+  every family; 5-turn sensitivity recorded; budget $0.0181. Archive gate at
+  `440bda6`: 738 passed, 9 skipped; format, lint, strict types, and traceability
+  ok
 - Owner decisions (2026-12-04): the module split is deferred to a follow-up
   refactor; the `AGENTS.md` status is updated in this archive PR; the added-file
   protected-path residual is accepted and documented in the blueprint. Closeout
@@ -161,5 +162,6 @@
 - 2026-12-04: PR #20 merged as `8138d14`; local `main` fast-forwarded and the
   remote feature branch deleted. Created `docs/007-archive`, moved the spec to
   `specs/archive/007-agent-loop-benchmark/`, set status `done`, recorded the
-  retrospective, and updated README/AGENTS/evaluation/changelog. Archive gate:
-  738 passed, 9 skipped; traceability ok. Archive PR pending owner review.
+  retrospective, and updated README/AGENTS/evaluation/changelog. Archive gate
+  at `440bda6`: 738 passed, 9 skipped; traceability ok. Archive PR pending owner
+  review.
