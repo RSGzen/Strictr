@@ -1,8 +1,8 @@
 # Agent-loop verification benchmark (007)
 
-- Date: 2026-12-04T01:58:42.364639+00:00
-- Harness commit: b41edda
-- Strictr commit: b41edda
+- Date: 2026-12-04T02:43:10.506419+00:00
+- Harness commit: 3ef13b2
+- Strictr commit: 3ef13b2
 - Command: `uv run python scripts/evaluate_agent_loop.py --measure`
 - Mode: measure
 - Valid: True; incomplete: False
@@ -10,7 +10,7 @@
 - Provider: deepinfra/fp8
 - Quantization: fp8
 - Parameters: temperature=0.0; max_tokens=16384; reasoning_effort=high; seeds=[1001, 1002, 1003, 1004, 1005]
-- Price snapshot: date=2026-12-04; prompt=0.12; completion=0.36
+- Price snapshot: date=2026-12-04; guard per million prompt=0.12; completion=0.36; actual per token prompt=9.8e-08; completion=2.94e-07; source=preflight
 
 ## Method
 
@@ -26,6 +26,7 @@ warm within a run. Abandoned runs stay in the intention-to-treat denominator.
 - Python: 3.12.14
 - Platform: Windows-11-10.0.26300-SP0
 - Machine: AMD64
+- Tool versions: ruff=ruff 0.17.5; mypy=mypy 2.4.1 (compiled: yes); pytest=pytest 9.2.0
 - Corpus provenance: tests/fixtures/bench/007/tasks.json
 - Task count: 10
 - manifest_sha256: `83d475e2c564e59241f99c329b1b8695a949454e61b9129f3e02b1893925e875`
@@ -34,28 +35,28 @@ warm within a run. Abandoned runs stay in the intention-to-treat denominator.
 
 ## Results
 
-| Task | Arm | Runs | Resolved | Median turns | IQR turns | Median tokens | IQR tokens | Cost USD |
-|---|---|---:|---:|---|---|---|---|---:|
-| T01-lint-unused | raw | 5 | 5 | 1.0 | 1.0 - 1.0 | 2050.0 | 1867.0 - 2090.0 | 0.00143410456 |
-| T01-lint-unused | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 2075.0 | 2058.0 - 2137.0 | 0.00092958096 |
-| T02-lint-default | raw | 5 | 5 | 1.0 | 1.0 - 1.0 | 1735.0 | 1695.0 - 1739.0 | 0.00085308608 |
-| T02-lint-default | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 1870.0 | 1870.0 - 1883.0 | 0.00078992704 |
-| T03-lint-undefined | raw | 5 | 5 | 1.0 | 1.0 - 1.0 | 1369.0 | 1366.0 - 1381.0 | 0.00043047480000000003 |
-| T03-lint-undefined | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 1740.0 | 1727.0 - 1753.0 | 0.0005635784 |
-| T04-type-optional | raw | 5 | 5 | 1.0 | 1.0 - 1.0 | 1679.0 | 1675.0 - 1706.0 | 0.0008458968 |
-| T04-type-optional | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 1893.0 | 1883.0 - 1968.0 | 0.00087632776 |
-| T05-type-protocol | raw | 5 | 5 | 1.0 | 1.0 - 1.0 | 1821.0 | 1702.0 - 2126.0 | 0.00117001808 |
-| T05-type-protocol | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 1945.0 | 1917.0 - 1977.0 | 0.0008595384 |
-| T06-test-boundary | raw | 5 | 5 | 1.0 | 1.0 - 1.0 | 1630.0 | 1572.0 - 1635.0 | 0.00068189576 |
-| T06-test-boundary | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 1926.0 | 1924.0 - 1965.0 | 0.00081859008 |
-| T07-test-state | raw | 5 | 5 | 1.0 | 1.0 - 1.0 | 1810.0 | 1797.0 - 1821.0 | 0.0008026984 |
-| T07-test-state | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 2145.0 | 2139.0 - 2182.0 | 0.00090920872 |
-| T08-boundary-empty | raw | 5 | 4 | 1.0 | 1.0 - 1.0 | 1612.0 | 1592.0 - 1740.0 | 0.000554092 |
-| T08-boundary-empty | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 2097.0 | 2059.0 - 2137.0 | 0.00083791176 |
-| T09-mixed-cascade | raw | 5 | 5 | 1.0 | 1.0 - 2.0 | 2599.0 | 1874.0 - 3732.0 | 0.00173086816 |
-| T09-mixed-cascade | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 2437.0 | 2018.0 - 2480.0 | 0.00141116864 |
-| T10-mixed-multi | raw | 5 | 5 | 1.0 | 1.0 - 1.0 | 1672.0 | 1618.0 - 1677.0 | 0.00073058608 |
-| T10-mixed-multi | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 1973.0 | 1948.0 - 1996.0 | 0.00084065576 |
+| Task | Arm | Runs | Resolved | Median turns | IQR turns | Median tokens | IQR tokens | Tokens/resolved | Cost USD | Cost/resolved |
+|---|---|---:|---:|---|---|---|---|---:|---:|---:|
+| T01-lint-unused | raw | 5 | 5 | 1.0 | 1.0 - 1.0 | 1947.0 | 1941.0 - 1974.0 | 1945.8 | 0.000983822 | 0.00019676440000000002 |
+| T01-lint-unused | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 2027.0 | 2006.0 - 2037.0 | 2067.6 | 0.0008666649599999999 | 0.000173332992 |
+| T02-lint-default | raw | 5 | 5 | 1.0 | 1.0 - 1.0 | 1779.0 | 1743.0 - 1795.0 | 1755.4 | 0.0007824124 | 0.00015648248 |
+| T02-lint-default | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 1937.0 | 1890.0 - 2050.0 | 1971.2 | 0.00082393696 | 0.000164787392 |
+| T03-lint-undefined | raw | 5 | 5 | 1.0 | 1.0 - 1.0 | 1449.0 | 1425.0 - 1461.0 | 1447.0 | 0.0005222028 | 0.00010444056 |
+| T03-lint-undefined | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 1688.0 | 1678.0 - 1698.0 | 1687.0 | 0.00041596296 | 8.319259199999999e-05 |
+| T04-type-optional | raw | 5 | 5 | 1.0 | 1.0 - 1.0 | 1588.0 | 1513.0 - 1589.0 | 1575.4 | 0.0007344708 | 0.00014689416000000002 |
+| T04-type-optional | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 1957.0 | 1916.0 - 1966.0 | 1945.6 | 0.0008669864 | 0.00017339727999999999 |
+| T05-type-protocol | raw | 5 | 5 | 1.0 | 1.0 - 1.0 | 1698.0 | 1696.0 - 1709.0 | 1697.2 | 0.0007262583999999999 | 0.00014525168 |
+| T05-type-protocol | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 2080.0 | 1943.0 - 2351.0 | 2482.6 | 0.00132167896 | 0.000264335792 |
+| T06-test-boundary | raw | 5 | 5 | 1.0 | 1.0 - 1.0 | 1617.0 | 1607.0 - 1629.0 | 1624.2 | 0.0006875484 | 0.00013750968 |
+| T06-test-boundary | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 1950.0 | 1924.0 - 1967.0 | 1947.8 | 0.0007967204 | 0.00015934408000000002 |
+| T07-test-state | raw | 5 | 5 | 1.0 | 1.0 - 1.0 | 1825.0 | 1816.0 - 1842.0 | 1872.0 | 0.0008903104 | 0.00017806208 |
+| T07-test-state | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 2254.0 | 2214.0 - 2302.0 | 2623.2 | 0.00123294192 | 0.000246588384 |
+| T08-boundary-empty | raw | 5 | 3 | 1.0 | 1.0 - 1.0 | 1696.0 | 1578.0 - 1841.0 | 2845.0 | 0.000624946 | 0.00020831533333333333 |
+| T08-boundary-empty | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 2126.0 | 2036.0 - 2168.0 | 2132.0 | 0.0008744344 | 0.00017488688 |
+| T09-mixed-cascade | raw | 5 | 5 | 1.0 | 1.0 - 2.0 | 1977.0 | 1815.0 - 4085.0 | 2832.0 | 0.00151701648 | 0.000303403296 |
+| T09-mixed-cascade | compact | 5 | 5 | 2.0 | 2.0 - 2.0 | 4723.0 | 3754.0 - 4741.0 | 4037.0 | 0.00172071144 | 0.000344142288 |
+| T10-mixed-multi | raw | 5 | 5 | 1.0 | 1.0 - 1.0 | 1642.0 | 1580.0 - 1684.0 | 1718.4 | 0.0007848624 | 0.00015697248 |
+| T10-mixed-multi | compact | 5 | 5 | 1.0 | 1.0 - 1.0 | 2021.0 | 2001.0 - 2038.0 | 2015.8 | 0.0008868804 | 0.00017737607999999998 |
 
 ### Heatmap
 
@@ -96,7 +97,7 @@ warm within a run. Abandoned runs stay in the intention-to-treat denominator.
 | T07-test-state | 2 | resolved | resolved |
 | T07-test-state | 3 | resolved | resolved |
 | T07-test-state | 4 | resolved | resolved |
-| T08-boundary-empty | 0 | resolved | resolved |
+| T08-boundary-empty | 0 | not resolved | resolved |
 | T08-boundary-empty | 1 | resolved | resolved |
 | T08-boundary-empty | 2 | resolved | resolved |
 | T08-boundary-empty | 3 | not resolved | resolved |
@@ -118,39 +119,41 @@ Resolved runs by turn checkpoint (ITT; censored runs are not counted):
 
 | Task | Arm | 1 | 2 | 3 | 5 | 8 |
 |---|---|---:|---:|---:|---:|---:|
-| T01-lint-unused | raw | n/a | n/a | n/a | n/a | n/a |
-| T01-lint-unused | compact | n/a | n/a | n/a | n/a | n/a |
-| T02-lint-default | raw | n/a | n/a | n/a | n/a | n/a |
-| T02-lint-default | compact | n/a | n/a | n/a | n/a | n/a |
-| T03-lint-undefined | raw | n/a | n/a | n/a | n/a | n/a |
-| T03-lint-undefined | compact | n/a | n/a | n/a | n/a | n/a |
-| T04-type-optional | raw | n/a | n/a | n/a | n/a | n/a |
-| T04-type-optional | compact | n/a | n/a | n/a | n/a | n/a |
-| T05-type-protocol | raw | n/a | n/a | n/a | n/a | n/a |
-| T05-type-protocol | compact | n/a | n/a | n/a | n/a | n/a |
-| T06-test-boundary | raw | n/a | n/a | n/a | n/a | n/a |
-| T06-test-boundary | compact | n/a | n/a | n/a | n/a | n/a |
-| T07-test-state | raw | n/a | n/a | n/a | n/a | n/a |
-| T07-test-state | compact | n/a | n/a | n/a | n/a | n/a |
-| T08-boundary-empty | raw | n/a | n/a | n/a | n/a | n/a |
-| T08-boundary-empty | compact | n/a | n/a | n/a | n/a | n/a |
-| T09-mixed-cascade | raw | n/a | n/a | n/a | n/a | n/a |
-| T09-mixed-cascade | compact | n/a | n/a | n/a | n/a | n/a |
-| T10-mixed-multi | raw | n/a | n/a | n/a | n/a | n/a |
-| T10-mixed-multi | compact | n/a | n/a | n/a | n/a | n/a |
+| T01-lint-unused | raw | 5 | 5 | 5 | 5 | 5 |
+| T01-lint-unused | compact | 5 | 5 | 5 | 5 | 5 |
+| T02-lint-default | raw | 5 | 5 | 5 | 5 | 5 |
+| T02-lint-default | compact | 5 | 5 | 5 | 5 | 5 |
+| T03-lint-undefined | raw | 5 | 5 | 5 | 5 | 5 |
+| T03-lint-undefined | compact | 5 | 5 | 5 | 5 | 5 |
+| T04-type-optional | raw | 5 | 5 | 5 | 5 | 5 |
+| T04-type-optional | compact | 5 | 5 | 5 | 5 | 5 |
+| T05-type-protocol | raw | 5 | 5 | 5 | 5 | 5 |
+| T05-type-protocol | compact | 4 | 5 | 5 | 5 | 5 |
+| T06-test-boundary | raw | 5 | 5 | 5 | 5 | 5 |
+| T06-test-boundary | compact | 5 | 5 | 5 | 5 | 5 |
+| T07-test-state | raw | 5 | 5 | 5 | 5 | 5 |
+| T07-test-state | compact | 4 | 5 | 5 | 5 | 5 |
+| T08-boundary-empty | raw | 3 | 3 | 3 | 3 | 3 |
+| T08-boundary-empty | compact | 5 | 5 | 5 | 5 | 5 |
+| T09-mixed-cascade | raw | 3 | 5 | 5 | 5 | 5 |
+| T09-mixed-cascade | compact | 1 | 5 | 5 | 5 | 5 |
+| T10-mixed-multi | raw | 5 | 5 | 5 | 5 | 5 |
+| T10-mixed-multi | compact | 5 | 5 | 5 | 5 | 5 |
 
 ## Aggregate
 
-- Pooled resolve rate (descriptive): raw 49/50; compact 50/50.
-- Wilson 95% interval (descriptive): raw 0.8950 - 0.9965; compact 0.9286 - 1.0000.
-- Paired turns: compact wins 2, raw wins 0, ties 48.
-- Sign test (exploratory, paired tokens): compact wins 6, raw wins 44, ties 0; p = 0.0000.
-- Tokens per resolved task (raw/compact): 1940.1 / 2054.0.
-- Budget recorded: $0.01807020824.
+- Pooled resolve rate (descriptive): raw 48/50; compact 50/50.
+- Wilson 95% interval (descriptive): raw 0.8654 - 0.9890; compact 0.9286 - 1.0000.
+- Paired turns: compact wins 1, raw wins 5, ties 44.
+- Sign test (exploratory, paired tokens): compact wins 2, raw wins 48, ties 0; p = 0.0000.
+- Tokens per resolved task (raw/compact): 1893.2 / 2291.0.
+- Cost per resolved task (raw/compact): 0.000172 / 0.000196.
+- Budget recorded: $0.01806076887999999.
 
 ## Sensitivity
 
 Intention-to-treat includes all 100 runs; abandoned runs: 0.
+- 5-turn cap: raw 48/50; compact 50/50; conclusion unchanged: True.
 No infrastructure failures were excluded; the pre-registered sensitivity analysis equals intention-to-treat.
 
 ## Token and feedback size
@@ -162,17 +165,18 @@ compact feedback with the same wrapper. Diagnostic tokens are baseline-subtracte
 |---|---:|---:|---:|---:|
 | boundary | 136 | 581 | 1017 | 2169 |
 | lint | 213 | 967 | 1566 | 3821 |
-| mixed | 144 | 779 | 1242 | 3182 |
-| test | 186 | 974 | 1555 | 3605 |
+| mixed | 144 | 778 | 1242 | 3181 |
+| test | 185 | 972 | 1555 | 3605 |
 | type | 31 | 643 | 743 | 2654 |
 
 ## Failures
 
 - Tool false passes: 0
-- Task false passes: 1
+- Task false passes: 2
 - Verifier false negatives: 0
 - Abandoned runs: 0
 - Protected edits: 0
+- task_false_pass: task T08-boundary-empty, arm raw, run 0 (visible tests passed; hidden test failed)
 - task_false_pass: task T08-boundary-empty, arm raw, run 3 (visible tests passed; hidden test failed)
 
 ## Limitations
@@ -186,10 +190,10 @@ compact feedback with the same wrapper. Diagnostic tokens are baseline-subtracte
 ## Interpretation
 
 Supported on this corpus only:
-- On this corpus, raw resolved 49/50 and compact resolved 50/50.
+- On this corpus, raw resolved 48/50 and compact resolved 50/50.
 - Iteration medians are one turn for both arms on most tasks; the corpus did not strongly discriminate repair length.
 - Compact feedback was larger than raw in every measured family; the token-reduction hypothesis was not supported on this corpus.
-- 1 runs passed visible tests but failed hidden tests; these are task false passes (overfitting), not verifier false passes.
+- 2 runs passed visible tests but failed hidden tests; these are task false passes (overfitting), not verifier false passes.
 
 Not supported:
 - No general model, repository, product, or significance claim is supported.

@@ -289,9 +289,9 @@ follow-up.
 The first agent-loop measurement is in
 [evaluations/007-agent-loop.md](evaluations/007-agent-loop.md) (spec `007`). It
 covers ten committed synthetic tasks, one pinned model/provider, five runs per
-task per arm, and Windows. Raw resolved 49/50 runs and compact resolved 50/50;
-compact feedback was larger than raw in every measured family; one T08
-hidden-only failure was a task false pass, and there were no tool false passes.
+task per arm, and Windows. Raw resolved 48/50 runs and compact resolved 50/50;
+compact feedback was larger than raw in every measured family; two T08
+hidden-only failures were task false passes, and there were no tool false passes.
 The
 token-reduction hypothesis was not supported on this corpus, and most tasks
 resolved in one turn, so iteration reduction was not strongly exercised. This is

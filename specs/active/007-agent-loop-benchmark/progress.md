@@ -1,52 +1,38 @@
 # Progress: Agent-loop verification benchmark
 
-- Phase: 5 Closeout & Audit (final report fixes at `3ef13b2`; final grid running)
+- Phase: 5 Closeout & Audit (final report published; re-audit pending)
 - Spec: 007
 - Branch: test/007-agent-loop-benchmark
-- Last gate: report/evidence fixes at `3ef13b2`; agent-loop tests 235 passed;
-  final probe 30 samples. The final measured grid is running at the same commit
-  so run and report provenance match. The previous 49/50 vs 50/50 rerun and
-  report are superseded by this final run. The module split remains the only
-  known major owner decision; `AGENTS.md` status and added-file protected-path
-  detection also remain
+- Last gate: final reproducible report at `3ef13b2`; 100 runs, 98 resolved,
+  raw 48/50 and compact 50/50; 0 tool false passes; 2 T08 raw task false passes;
+  compact feedback larger in every family; 5-turn sensitivity recorded; budget
+  $0.0181; full gate 738 passed and 9 skipped; format, lint, and strict types
+  clean. The only known major owner decision is the ~4,667-line module split;
+  `AGENTS.md` status and added-file protected-path detection also remain
 - Frozen tests: WU-1 at `35174e6`; WU-2 at `abdadf8`; WU-3 at `eab7472` plus
   `e318ed1`; WU-4a at `63489c2`; WU-5 at `8a968fd` plus `d09f4fc`; the
-  task/tool false-pass addendum is at `cffadc1`
-- Next command: wait for the final grid, inspect report/per-turn evidence, run
-  the full gate, then repeat the read-only audit and decide the module-split/
-  status deferrals with the owner. No merge or archive until the audit is ready
-- Spec changes: 1.1 ADR impact; 1.2 task-tree hash; 1.3 hidden test prefix;
-  1.4 third lint task instead of syntax; 1.5 16k output cap
+  task/tool false-pass and report-evidence addenda are at `cffadc1`/`3ef13b2`
+- Next command: repeat the read-only Phase 5 audit on the final report, then
+  decide the module-split/status deferrals with the owner. No merge or archive
+  until the audit is ready
+- Spec changes: 1.1 ADR impact; 1.2 task-tree hash; 1.3 hidden test prefix
+  `test_007_hidden_`; 1.4 third lint task instead of syntax; 1.5 16k output cap
 - Blueprint changes: WU-2/WU-3 public contracts, `FormatError.kind`, outcome and
   termination vocabulary, loop-owned feedback cap, verifier acceptance tests,
   OpenRouter/canary contracts, `Usage.is_byok`, native-basis canary,
   client-owned truncation, live provider-tag matching, hidden-prefix convention,
   toolchain findings normalization, WU-5 probe/report/analysis semantics,
-  tool-false-pass report behavior, and 16k cap
-- Measured result: the token-reduction hypothesis is not supported on this
-  corpus; both arms resolve the same 47/50; compact feedback is larger in every
-  family; T08 has six visible-pass/hidden-fail task false passes. The report is
-  valid and exits 0; no tool false pass was observed
-- Open items: Phase 5 audit, spec archive, PR readiness, module split (deferred
-  to WU-6/Phase 4), and added-file protected-path coverage. The measured spend
-  is $0.0217; the first aborted 8192-cap attempt is not included
-- Live canary: 2026-12-04, model `deepseek/deepseek-v4.1-flash-1017`, pinned
-  provider `deepinfra/fp8`, basis `native`, cost `$0.000013`; no scored report
-  was written. The key stayed in `.env` and was never printed
-- Spec changes: 1.1 ADR impact; 1.2 task-tree hash; 1.3 hidden test prefix
-  `test_007_hidden_`; 1.4 replace the syntax control with a third lint task
-  because the raw baseline has no Tier 0 equivalent
-- Blueprint changes: WU-2/WU-3 public contracts, `FormatError.kind`, outcome and
-  termination vocabulary, loop-owned feedback cap, verifier acceptance tests,
-  OpenRouter/canary contracts, `Usage.is_byok`, native-basis canary,
-  client-owned truncation, live provider-tag matching, hidden-prefix convention,
-  toolchain findings normalization, WU-5 probe/report/analysis semantics, and
-  the tool-false-pass report behavior; the module split is deferred to WU-6
+  tool-false-pass report behavior, 16k cap, and deferred module split
 - Corpus: ten tasks, 3 lint / 2 type / 2 test / 1 boundary / 2 mixed; each has
   visible and hidden tests, reference, cheat, and three mutants; initial
   findings are derived from the real raw arm
-- Open items: measured grid result and committed evaluation report; added files
-  under protected directories are deferred to Phase 4 failure-mode coverage
+- Measured result: token reduction is not supported on this corpus; compact
+  feedback is larger in every family; raw resolves 48/50 and compact 50/50; the
+  two raw T08 failures are hidden-only task false passes, not verifier false
+  passes. The report is valid and exits 0; no tool false pass was observed
+- Open items: final read-only audit, spec archive, PR readiness, module split,
+  `AGENTS.md` status, and added-file protected-path coverage. The measured grid
+  spend is $0.0181; probe/canary and the aborted 8192-cap attempt are separate
 - Live canary: 2026-12-04, model `deepseek/deepseek-v4.1-flash-1017`, pinned
   provider `deepinfra/fp8`, basis `native`, cost `$0.000013`; no scored report
   was written. The key stayed in `.env` and was never printed
@@ -105,7 +91,7 @@
   are normalized; the real mini-corpus validates offline. Spec 1.4 replaces the
   syntax task with a third lint task because the raw baseline has no Tier 0
   equivalent for honest parity.
-- 2026-12-04: WU-4b corpus committed at `2807e9e`: ten tasks, 117 files, three
+- 2026-12-04: WU-4b corpus committed at `2807e9e`: ten tasks, 116 files, three
   mutants each, visible/hidden tests, reference, cheat, and derived hashes.
   `--validate-corpus` passes all ten. The fixture repos are excluded from root
   pytest collection. WU-5 remains: probe, pilot, measured grid, and report.
@@ -123,10 +109,10 @@
   16384 (spec 1.5), a truncated run is recorded as invalid, and the grid
   continues instead of discarding all 100 runs. Corpus validation remains green.
   The measured grid restarted in the background.
-- 2026-12-04: Measured grid completed. Raw and compact both resolved 47/50;
-  compact feedback was larger in every family; T08 produced six visible-pass/
-  hidden-fail task false passes; there were zero tool false passes. Spend was
-  $0.0217. The first report double-counted hidden-only failures as tool false
+- 2026-12-04: Initial measured grid completed (superseded by the reproducible
+  rerun). Raw and compact both resolved 47/50; compact feedback was larger in
+  every family; T08 produced six visible-pass/hidden-fail task false passes;
+  there were zero tool false passes. Spend was $0.0217. The first report double-counted hidden-only failures as tool false
   passes; fixed at `cffadc1` and the report was regenerated from saved runs and
   now exits 0. Durable docs now record the negative token result. Full gate
   731 passed, 9 skipped.

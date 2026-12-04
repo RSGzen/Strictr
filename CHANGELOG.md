@@ -23,9 +23,9 @@ Versioning once a public release exists.
   `strictr check --no-tests` records Tier 2 as `skipped` with
   `disabled_by_user`; the default remains the full test suite.
 - Spec `007-agent-loop-benchmark` is implemented and the evaluation report is
-  published. The measured grid resolved 49/50 raw and 50/50 compact; compact
-  feedback was larger than raw in every family; one hidden-only T08 failure was
-  a task false pass, not a tool false pass. No token-reduction claim is
+  published. The measured grid resolved 48/50 raw and 50/50 compact; compact
+  feedback was larger than raw in every family; two hidden-only T08 failures
+  were task false passes, not tool false passes. No token-reduction claim is
   supported on this corpus.
 - Architecture is approved; spec 002 is archived, while
   `docs/architecture/` and `docs/adr/` remain living documents.
