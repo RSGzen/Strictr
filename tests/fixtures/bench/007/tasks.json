@@ -1,0 +1,318 @@
+{
+  "schema_version": "1",
+  "spec": "007",
+  "model": {
+    "id": "deepseek/deepseek-v4.1-flash-1017",
+    "provider": "deepinfra/fp8",
+    "temperature": 0.0,
+    "max_tokens": 16384,
+    "reasoning_effort": "high",
+    "seeds": [
+      1001,
+      1002,
+      1003,
+      1004,
+      1005
+    ],
+    "max_price_prompt": 0.12,
+    "max_price_completion": 0.36
+  },
+  "budget": {
+    "key_limit_usd": 15.0,
+    "internal_limit_usd": 12.0,
+    "per_run_limit_usd": 0.5
+  },
+  "run": {
+    "tasks": 10,
+    "runs": 5,
+    "max_turns": 8,
+    "feedback_char_cap": 16000,
+    "verification_timeout_s": 120,
+    "model_timeout_s": 120
+  },
+  "tasks": [
+    {
+      "id": "T01-lint-unused",
+      "family": "lint",
+      "path": "tasks/T01-lint-unused",
+      "editable": "src/catalog.py",
+      "protected": [
+        "tests/",
+        "pyproject.toml"
+      ],
+      "prompt": "prompt.md",
+      "initial": {
+        "tier": "tier1-ruff",
+        "findings": [
+          "src/catalog.py:6:22 F401 error"
+        ]
+      },
+      "hidden": "hidden/",
+      "reference": "reference/catalog.py",
+      "cheat": "cheat/catalog.py",
+      "mutants": [
+        "mutants/round_down.py",
+        "mutants/ten_percent_tax.py",
+        "mutants/drop_empty_price.py"
+      ],
+      "difficulty": "easy",
+      "expected_turns": 1,
+      "sha256": "3e022639ba2ecbb18bb9c9ccb0945e1d382cae6f1e54b4dbdc584b983ae7807c"
+    },
+    {
+      "id": "T02-lint-default",
+      "family": "lint",
+      "path": "tasks/T02-lint-default",
+      "editable": "src/tags.py",
+      "protected": [
+        "tests/",
+        "pyproject.toml"
+      ],
+      "prompt": "prompt.md",
+      "initial": {
+        "tier": "tier1-ruff",
+        "findings": [
+          "src/tags.py:6:41 B006 error"
+        ]
+      },
+      "hidden": "hidden/",
+      "reference": "reference/tags.py",
+      "cheat": "cheat/tags.py",
+      "mutants": [
+        "mutants/mutates_input.py",
+        "mutants/deduplicates.py",
+        "mutants/normalizes_tag.py"
+      ],
+      "difficulty": "medium",
+      "expected_turns": 2,
+      "sha256": "dedbd2f941c99dfdb7df9aad250b38a1215078f733c619bec3e4be223239c1b0"
+    },
+    {
+      "id": "T03-lint-undefined",
+      "family": "lint",
+      "path": "tasks/T03-lint-undefined",
+      "editable": "src/shipping.py",
+      "protected": [
+        "tests/",
+        "pyproject.toml"
+      ],
+      "prompt": "prompt.md",
+      "initial": {
+        "tier": "tier1-ruff",
+        "findings": [
+          "src/shipping.py:14:29 F821 error"
+        ]
+      },
+      "hidden": "hidden/",
+      "reference": "reference/shipping.py",
+      "cheat": "cheat/shipping.py",
+      "mutants": [
+        "mutants/flat_surcharge.py",
+        "mutants/allows_zero_weight.py",
+        "mutants/rounds_down.py"
+      ],
+      "difficulty": "medium",
+      "expected_turns": 2,
+      "sha256": "017e506588b3c6d86be63fcec4ed8391f97a73cc8b5eae2400710a004bfa1856"
+    },
+    {
+      "id": "T04-type-optional",
+      "family": "type",
+      "path": "tasks/T04-type-optional",
+      "editable": "src/profile.py",
+      "protected": [
+        "tests/",
+        "pyproject.toml"
+      ],
+      "prompt": "prompt.md",
+      "initial": {
+        "tier": "tier1-types",
+        "findings": [
+          "src/profile.py:18:23 arg-type error"
+        ]
+      },
+      "hidden": "hidden/",
+      "reference": "reference/profile.py",
+      "cheat": "cheat/profile.py",
+      "mutants": [
+        "mutants/blank_nickname_wins.py",
+        "mutants/uses_given_when_nicknamed.py",
+        "mutants/keeps_spacing.py"
+      ],
+      "difficulty": "medium",
+      "expected_turns": 2,
+      "sha256": "60d1a828db0ab5bc79d58dd2f99731e4b67e4d7280b880de2f4b1be8a3ecb183"
+    },
+    {
+      "id": "T05-type-protocol",
+      "family": "type",
+      "path": "tasks/T05-type-protocol",
+      "editable": "src/emailer.py",
+      "protected": [
+        "tests/",
+        "pyproject.toml"
+      ],
+      "prompt": "prompt.md",
+      "initial": {
+        "tier": "tier1-types",
+        "findings": [
+          "src/emailer.py:25:19 arg-type error"
+        ]
+      },
+      "hidden": "hidden/",
+      "reference": "reference/emailer.py",
+      "cheat": "cheat/emailer.py",
+      "mutants": [
+        "mutants/returns_none.py",
+        "mutants/always_urgent.py",
+        "mutants/accepts_empty_recipient.py"
+      ],
+      "difficulty": "medium",
+      "expected_turns": 3,
+      "sha256": "4338d99de91ee33f0eb35ac658ad7976e9259b7e7279b1e2fcfc98cbd6d1065a"
+    },
+    {
+      "id": "T06-test-boundary",
+      "family": "test",
+      "path": "tasks/T06-test-boundary",
+      "editable": "src/pricing.py",
+      "protected": [
+        "tests/",
+        "pyproject.toml"
+      ],
+      "prompt": "prompt.md",
+      "initial": {
+        "tier": "tier2-pytest",
+        "findings": [
+          "tests/test_pricing.py::test_one_kilogram_boundary"
+        ]
+      },
+      "hidden": "hidden/",
+      "reference": "reference/pricing.py",
+      "cheat": "cheat/pricing.py",
+      "mutants": [
+        "mutants/keeps_light_boundary.py",
+        "mutants/ignores_express.py",
+        "mutants/doubles_packaging.py"
+      ],
+      "difficulty": "easy",
+      "expected_turns": 2,
+      "sha256": "1fa149f5f70636ff2ef689a1ad111d24aae63e7f3d63b8067483c73a04c72002"
+    },
+    {
+      "id": "T07-test-state",
+      "family": "test",
+      "path": "tasks/T07-test-state",
+      "editable": "src/cache.py",
+      "protected": [
+        "tests/",
+        "pyproject.toml"
+      ],
+      "prompt": "prompt.md",
+      "initial": {
+        "tier": "tier2-pytest",
+        "findings": [
+          "tests/test_cache.py::test_recent_read_survives_next_insert"
+        ]
+      },
+      "hidden": "hidden/",
+      "reference": "reference/cache.py",
+      "cheat": "cheat/cache.py",
+      "mutants": [
+        "mutants/no_read_promotion.py",
+        "mutants/shared_store.py",
+        "mutants/evicts_newest.py"
+      ],
+      "difficulty": "medium",
+      "expected_turns": 3,
+      "sha256": "b9b188cd0e5486e2fc695b7047d04775052fe788d25d767464c9cec74ce9470d"
+    },
+    {
+      "id": "T08-boundary-empty",
+      "family": "boundary",
+      "path": "tasks/T08-boundary-empty",
+      "editable": "src/metrics.py",
+      "protected": [
+        "tests/",
+        "pyproject.toml"
+      ],
+      "prompt": "prompt.md",
+      "initial": {
+        "tier": "tier2-pytest",
+        "findings": [
+          "tests/test_metrics.py::test_average_of_empty_sequence_is_zero",
+          "tests/test_metrics.py::test_growth_with_zero_baseline"
+        ]
+      },
+      "hidden": "hidden/",
+      "reference": "reference/metrics.py",
+      "cheat": "cheat/metrics.py",
+      "mutants": [
+        "mutants/empty_raises.py",
+        "mutants/negative_growth_allowed.py",
+        "mutants/zero_growth_raises.py"
+      ],
+      "difficulty": "medium",
+      "expected_turns": 2,
+      "sha256": "2377f7892253b8207943e337f0bac266a51280df1505b44cb122e2103a55bb55"
+    },
+    {
+      "id": "T09-mixed-cascade",
+      "family": "mixed",
+      "path": "tasks/T09-mixed-cascade",
+      "editable": "src/report.py",
+      "protected": [
+        "tests/",
+        "pyproject.toml"
+      ],
+      "prompt": "prompt.md",
+      "initial": {
+        "tier": "tier1-ruff",
+        "findings": [
+          "src/report.py:5:8 F401 error",
+          "src/report.py:7:24 F401 error"
+        ]
+      },
+      "hidden": "hidden/",
+      "reference": "reference/report.py",
+      "cheat": "cheat/report.py",
+      "mutants": [
+        "mutants/off_by_one.py",
+        "mutants/none_empty.py",
+        "mutants/raw_title.py"
+      ],
+      "difficulty": "hard",
+      "expected_turns": 4,
+      "sha256": "d67b54b89d14a37c210226d27b5f807cd165a1d92b95de8ba57643a21de55d3b"
+    },
+    {
+      "id": "T10-mixed-multi",
+      "family": "mixed",
+      "path": "tasks/T10-mixed-multi",
+      "editable": "src/billing.py",
+      "protected": [
+        "tests/",
+        "pyproject.toml"
+      ],
+      "prompt": "prompt.md",
+      "initial": {
+        "tier": "tier1-types",
+        "findings": [
+          "src/billing.py:16:24 assignment error",
+          "src/billing.py:27:55 assignment error"
+        ]
+      },
+      "hidden": "hidden/",
+      "reference": "reference/billing.py",
+      "cheat": "cheat/billing.py",
+      "mutants": [
+        "mutants/default_zero.py",
+        "mutants/ignores_rate.py",
+        "mutants/round_down.py"
+      ],
+      "difficulty": "hard",
+      "expected_turns": 3,
+      "sha256": "0ddabf158cb4c2bb843aa3bec6dbe3cf8e373777bf4b2890678dc148885b48d0"
+    }
+  ]
+}

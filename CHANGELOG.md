@@ -22,6 +22,11 @@ Versioning once a public release exists.
 - Spec `006-real-repository-parity` is implemented, merged, and archived.
   `strictr check --no-tests` records Tier 2 as `skipped` with
   `disabled_by_user`; the default remains the full test suite.
+- Spec `007-agent-loop-benchmark` is implemented and the evaluation report is
+  published. The measured grid resolved 48/50 raw and 50/50 compact; compact
+  feedback was larger than raw in every family; two hidden-only T08 failures
+  were task false passes, not tool false passes. No token-reduction claim is
+  supported on this corpus.
 - Architecture is approved; spec 002 is archived, while
   `docs/architecture/` and `docs/adr/` remain living documents.
 - Product discovery is approved; spec 001 is archived and its durable documents
@@ -37,6 +42,10 @@ Versioning once a public release exists.
   traceability entry failures, and discovery-error targets
   (`004-verification-hardening`). Pyright coverage uses a test double and does
   not claim real pyright parity.
+- The agent-loop evaluation harness and first repair/token report
+  (`007-agent-loop-benchmark`). `scripts/evaluate_agent_loop.py` validates the
+  ten-task corpus, runs the probe/pilot/measured grid, and publishes
+  `docs/product/evaluations/007-agent-loop.md`.
 - A manual evaluation harness and first parity/cold-latency report
   (`005-evaluation-harness`). `scripts/evaluate.py` runs six committed fixtures,
   compares Strictr with raw ruff/mypy/pytest, checks false passes and false

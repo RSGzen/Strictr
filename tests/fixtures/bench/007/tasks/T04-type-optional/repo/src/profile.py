@@ -1,0 +1,26 @@
+"""Profile display helpers."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from formatting import format_name
+
+
+@dataclass(frozen=True)
+class Person:
+    given: str
+    nickname: str | None = None
+
+
+def display_name(person: Person) -> str:
+    """Return the name to show for *person*."""
+    return format_name(person.nickname)
+
+
+def initials(person: Person) -> str:
+    """Return the initials for *person*."""
+    parts = [person.given]
+    if person.nickname:
+        parts.append(person.nickname)
+    return "".join(part.strip()[:1].upper() for part in parts if part.strip())

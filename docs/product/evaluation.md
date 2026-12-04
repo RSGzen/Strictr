@@ -2,7 +2,7 @@
 
 Status: approved (spec 001 archived)
 Owner: Ge Rui Sen
-Last updated: 2026-12-02
+Last updated: 2026-12-04
 Related: [vision.md](vision.md), spec 001 (archived)
 
 ## Purpose
@@ -286,9 +286,20 @@ covers static tiers only (Tier 0, ruff, mypy); pytest is never executed. Click
 and Flask are Linux-clean but not Windows-clean, so a Windows subset is a
 follow-up.
 
-Mutation, Tier 2 real-suite parity, medium/large synthetic fixtures, the
-agent-loop benchmark, and token measurements have not been run. All targets
-remain hypotheses.
+The first agent-loop measurement is in
+[evaluations/007-agent-loop.md](evaluations/007-agent-loop.md) (spec `007`). It
+covers ten committed synthetic tasks, one pinned model/provider, five runs per
+task per arm, and Windows. Raw resolved 48/50 runs and compact resolved 50/50;
+compact feedback was larger than raw in every measured family; two T08
+hidden-only failures were task false passes, and there were no tool false passes.
+The
+token-reduction hypothesis was not supported on this corpus, and most tasks
+resolved in one turn, so iteration reduction was not strongly exercised. This is
+directional evidence, not a general product claim.
+
+Mutation, Tier 2 real-suite parity, medium/large synthetic fixtures, the raw
+warm-chain comparison, and real agent-harness integration have not been run. All
+targets remain hypotheses.
 
 ## References
 
