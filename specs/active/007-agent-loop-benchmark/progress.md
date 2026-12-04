@@ -1,20 +1,23 @@
 # Progress: Agent-loop verification benchmark
 
-- Phase: 5 Closeout & Audit (final report published; re-audit pending)
+- Phase: 5 Closeout & Audit (READY subject to owner decisions)
 - Spec: 007
 - Branch: test/007-agent-loop-benchmark
-- Last gate: final reproducible report at `3ef13b2`; 100 runs, 98 resolved,
-  raw 48/50 and compact 50/50; 0 tool false passes; 2 T08 raw task false passes;
-  compact feedback larger in every family; 5-turn sensitivity recorded; budget
-  $0.0181; full gate 738 passed and 9 skipped; format, lint, and strict types
-  clean. The only known major owner decision is the ~4,667-line module split;
-  `AGENTS.md` status and added-file protected-path detection also remain
+- Last gate: final read-only audit READY on ACs and evidence at `90252f6`;
+  final report at `3ef13b2`; 100 runs, 98 resolved, raw 48/50 and compact 50/50;
+  0 tool false passes; 2 T08 raw task false passes; compact feedback larger in
+  every family; 5-turn sensitivity recorded; budget $0.0181; full gate 738
+  passed and 9 skipped; AC coverage and synthetic traceability green; per-turn
+  evidence, UTF-8 bytes, tool versions, actual prices, and per-resolved costs
+  present. Owner decisions remain: module split/deferral, `AGENTS.md` status,
+  and added-file protected-path residual
 - Frozen tests: WU-1 at `35174e6`; WU-2 at `abdadf8`; WU-3 at `eab7472` plus
   `e318ed1`; WU-4a at `63489c2`; WU-5 at `8a968fd` plus `d09f4fc`; the
   task/tool false-pass and report-evidence addenda are at `cffadc1`/`3ef13b2`
-- Next command: repeat the read-only Phase 5 audit on the final report, then
-  decide the module-split/status deferrals with the owner. No merge or archive
-  until the audit is ready
+- Next command: owner decision on (1) split the ~4,799-line module or approve a
+  recorded deferral, (2) approve the `AGENTS.md` current-phase update, and (3)
+  accept or implement added-file protected-path detection. Then close out docs,
+  archive, and prepare the PR; the owner merges
 - Spec changes: 1.1 ADR impact; 1.2 task-tree hash; 1.3 hidden test prefix
   `test_007_hidden_`; 1.4 third lint task instead of syntax; 1.5 16k output cap
 - Blueprint changes: WU-2/WU-3 public contracts, `FormatError.kind`, outcome and
@@ -142,3 +145,10 @@
   JSON re-rendering, `@pytest.mark.skip` rejection, and missing failure-mode
   tests. Agent-loop tests 235 passed. Final probe and measured grid are running
   at `3ef13b2`; the previous report is superseded.
+- 2026-12-04: Final measured grid and report published at `90252f6`; final
+  read-only audit is READY on ACs and evidence. It verified 48/50 raw versus
+  50/50 compact, two raw T08 task false passes, zero tool false passes,
+  compact feedback larger in every family, full per-turn evidence, survival,
+  5-turn sensitivity, tool versions, actual prices, and clean redaction/scope.
+  Only owner decisions remain: module split/deferral, `AGENTS.md` status, and
+  added-file protected-path residual.
