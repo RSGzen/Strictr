@@ -4,6 +4,7 @@ import importlib
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -262,6 +263,24 @@ def test_crashed_tool_is_an_error_not_a_pass(
     assert result.ruff_ok is False
     assert result.errors
     assert result.passed is False
+
+
+@pytest.mark.ac("AC-7")
+def test_tool_timeout_is_an_error_not_a_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = write_project(tmp_path / "timeout", CLEAN_SOURCE)
+
+    def timeout(*args: Any, **kwargs: Any) -> bench._CommandOutput:
+        del args, kwargs
+        return bench._CommandOutput(None, "", "command timed out", 1, timed_out=True)
+
+    monkeypatch.setattr(bench, "_run_process", timeout)
+
+    result = bench.run_toolchain_checks(project)
+
+    assert result.passed is False
+    assert result.errors
 
 
 @pytest.mark.ac("AC-2")

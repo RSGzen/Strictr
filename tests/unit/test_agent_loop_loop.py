@@ -341,6 +341,7 @@ def test_parse_edit_rejects_non_editable_path(tmp_path: Path) -> None:
         "x = 1  # type: ignore",
         "x = 1  # pyright: ignore",
         "pytest.skip('later')",
+        "@pytest.mark.skip",
         "@pytest.mark.xfail",
         "xfail('later')",
         "sys.exit(1)",

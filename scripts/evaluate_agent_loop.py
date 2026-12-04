@@ -148,6 +148,7 @@ _SUPPRESSION_TOKENS = (
     "# pyright: ignore",
     "pytest.skip",
     "pytest.xfail",
+    "@pytest.mark.skip",
     "@pytest.mark.xfail",
     "xfail(",
     "sys.exit(",
@@ -2310,8 +2311,10 @@ def run_record(result: RunResult, *, run_index: int) -> dict[str, Any]:
         "reasoning_tokens": _sum_optional_int([usage.reasoning_tokens for usage in usages]),
         "cost_usd": _sum_optional([usage.cost_usd for usage in usages]),
         "feedback_characters": len(feedback),
+        "feedback_utf8_bytes": len(feedback.encode("utf-8")),
         "feedback_sha256": hashlib.sha256(feedback.encode("utf-8")).hexdigest(),
         "initial_feedback_characters": len(initial_feedback),
+        "initial_feedback_utf8_bytes": len(initial_feedback.encode("utf-8")),
         "initial_feedback_sha256": hashlib.sha256(initial_feedback.encode("utf-8")).hexdigest(),
         "initial_status": initial.status if initial is not None else None,
         "initial_tier": initial.tier if initial is not None else None,
@@ -2335,6 +2338,11 @@ def run_record(result: RunResult, *, run_index: int) -> dict[str, Any]:
                 ),
                 "feedback_characters": (
                     len(turn.verification.feedback) if turn.verification is not None else 0
+                ),
+                "feedback_utf8_bytes": (
+                    len(turn.verification.feedback.encode("utf-8"))
+                    if turn.verification is not None
+                    else 0
                 ),
                 "feedback_sha256": hashlib.sha256(
                     (turn.verification.feedback if turn.verification is not None else "").encode(
@@ -2472,10 +2480,17 @@ def render_report(result: dict[str, Any]) -> str:
             reasoning=parameters.get("reasoning_effort"),
             seeds=parameters.get("seeds"),
         ),
-        ("- Price snapshot: date={date}; prompt={prompt}; completion={completion}").format(
+        (
+            "- Price snapshot: date={date}; guard per million prompt={prompt}; "
+            "completion={completion}; actual per token prompt={prompt_token}; "
+            "completion={completion_token}; source={source}"
+        ).format(
             date=price.get("date"),
             prompt=price.get("prompt_usd_per_million"),
             completion=price.get("completion_usd_per_million"),
+            prompt_token=price.get("prompt_usd_per_token"),
+            completion_token=price.get("completion_usd_per_token"),
+            source=price.get("source", "guard"),
         ),
         "",
         "## Method",
@@ -2492,6 +2507,13 @@ def render_report(result: dict[str, Any]) -> str:
         f"- Python: {environment.get('python')}",
         f"- Platform: {environment.get('platform')}",
         f"- Machine: {environment.get('machine')}",
+        (
+            "- Tool versions: "
+            + "; ".join(
+                f"{name}={_as_mapping(environment.get('tool_versions')).get(name, 'unknown')}"
+                for name in ("ruff", "mypy", "pytest")
+            )
+        ),
         f"- Corpus provenance: {corpus.get('provenance')}",
         f"- Task count: {corpus.get('task_count')}",
         f"- manifest_sha256: `{corpus.get('manifest_sha256')}`",
@@ -2509,8 +2531,8 @@ def render_report(result: dict[str, Any]) -> str:
         "## Results",
         "",
         "| Task | Arm | Runs | Resolved | Median turns | IQR turns | Median tokens | "
-        "IQR tokens | Cost USD |",
-        "|---|---|---:|---:|---|---|---|---|---:|",
+        "IQR tokens | Tokens/resolved | Cost USD | Cost/resolved |",
+        "|---|---|---:|---:|---|---|---|---|---:|---:|---:|",
     ]
     for task in tasks:
         task_mapping = _as_mapping(task)
@@ -2521,7 +2543,8 @@ def render_report(result: dict[str, Any]) -> str:
             tokens = _as_mapping(arm_summary.get("tokens"))
             lines.append(
                 "| {task} | {arm} | {runs} | {resolved} | {median_turns} | {iqr_turns} | "
-                "{median_tokens} | {iqr_tokens} | {cost} |".format(
+                "{median_tokens} | {iqr_tokens} | {tokens_per_resolved} | {cost} | "
+                "{cost_per_resolved} |".format(
                     task=_markdown_cell(task_mapping.get("task_id")),
                     arm=arm,
                     runs=_markdown_cell(arm_summary.get("runs")),
@@ -2534,7 +2557,9 @@ def render_report(result: dict[str, Any]) -> str:
                     iqr_tokens=(
                         f"{_markdown_cell(tokens.get('q1'))} - {_markdown_cell(tokens.get('q3'))}"
                     ),
+                    tokens_per_resolved=_markdown_cell(arm_summary.get("tokens_per_resolved")),
                     cost=_markdown_cell(arm_summary.get("cost_usd")),
+                    cost_per_resolved=_markdown_cell(arm_summary.get("cost_per_resolved")),
                 )
             )
 
@@ -2587,9 +2612,11 @@ def render_report(result: dict[str, Any]) -> str:
             survival = _as_mapping(arm_values.get("survival"))
             lines.append(
                 f"| {_markdown_cell(task_mapping.get('task_id'))} | {arm} | "
-                f"{_markdown_cell(survival.get('1'))} | {_markdown_cell(survival.get('2'))} | "
-                f"{_markdown_cell(survival.get('3'))} | {_markdown_cell(survival.get('5'))} | "
-                f"{_markdown_cell(survival.get('8'))} |"
+                f"{_markdown_cell(_survival_value(survival, 1))} | "
+                f"{_markdown_cell(_survival_value(survival, 2))} | "
+                f"{_markdown_cell(_survival_value(survival, 3))} | "
+                f"{_markdown_cell(_survival_value(survival, 5))} | "
+                f"{_markdown_cell(_survival_value(survival, 8))} |"
             )
 
     raw_resolved, raw_total = _pooled_arm(runs, "raw")
@@ -2626,11 +2653,16 @@ def render_report(result: dict[str, Any]) -> str:
                 "- Tokens per resolved task (raw/compact): "
                 f"{_tokens_per_resolved(tasks, 'raw')} / {_tokens_per_resolved(tasks, 'compact')}."
             ),
+            (
+                "- Cost per resolved task (raw/compact): "
+                f"{_cost_per_resolved(tasks, 'raw')} / {_cost_per_resolved(tasks, 'compact')}."
+            ),
             f"- Budget recorded: ${summary.get('budget_usd')}.",
         ]
     )
 
     abandoned = summary.get("abandoned")
+    sensitivity = _as_mapping(summary.get("five_turn_sensitivity"))
     lines.extend(
         [
             "",
@@ -2642,6 +2674,12 @@ def render_report(result: dict[str, Any]) -> str:
             ),
         ]
     )
+    if sensitivity:
+        lines.append(
+            f"- 5-turn cap: raw {sensitivity.get('raw_resolved')}/{sensitivity.get('raw_runs')}; "
+            f"compact {sensitivity.get('compact_resolved')}/{sensitivity.get('compact_runs')}; "
+            f"conclusion unchanged: {sensitivity.get('conclusion_unchanged')}."
+        )
     if abandoned == 0:
         lines.append(
             "No infrastructure failures were excluded; the pre-registered sensitivity "
@@ -2847,6 +2885,7 @@ def run_measure(
     tracker: BudgetTracker,
     *,
     probe: Mapping[str, Any] | None = None,
+    preflight: PreflightResult | None = None,
     runs: int | None = None,
     tasks: int | None = None,
     command: str = "",
@@ -2941,6 +2980,7 @@ def run_measure(
         harness_commit=harness_commit,
         strictr_commit=strictr_commit,
         probe=probe,
+        preflight=preflight,
         budget_usd=tracker.total_cost_usd,
         generated_at=_now_iso(now),
     )
@@ -3061,7 +3101,7 @@ def _run_measure(
         probe = load_probe(probe_path(out_dir))
         api_key = openrouter_api_key()
         client = OpenRouterClient(api_key)
-        client.preflight(corpus.model)
+        preflight = client.preflight(corpus.model)
         tracker = BudgetTracker(corpus.budget)
         clear_report_outputs(out_dir)
         overrides = ""
@@ -3077,6 +3117,7 @@ def _run_measure(
             corpus.model,
             tracker,
             probe=probe,
+            preflight=preflight,
             runs=runs,
             tasks=tasks,
             command=command,
@@ -3219,6 +3260,12 @@ def _as_list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
+def _as_float(value: Any, default: float = 0.0) -> float:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return default
+
+
 def _as_int(value: Any, default: int = 0) -> int:
     return value if isinstance(value, int) else default
 
@@ -3297,6 +3344,16 @@ def _pooled_paired(tasks: Sequence[Any], key: str) -> dict[str, int]:
     return {"compact_wins": compact_wins, "raw_wins": raw_wins, "ties": ties}
 
 
+def _cost_per_resolved(tasks: Sequence[Any], arm: str) -> str:
+    total_cost = 0.0
+    resolved = 0
+    for task in tasks:
+        arm_summary = _as_mapping(_as_mapping(_as_mapping(task).get("arms")).get(arm))
+        total_cost += _as_float(arm_summary.get("cost_usd"))
+        resolved += _as_int(arm_summary.get("resolved"))
+    return f"{total_cost / resolved:.6f}" if resolved else "n/a"
+
+
 def _tokens_per_resolved(tasks: Sequence[Any], arm: str) -> str:
     total_tokens = 0
     resolved = 0
@@ -3331,6 +3388,12 @@ def _probe_report(probe: Mapping[str, Any] | None, settings: ModelSettings) -> d
         bucket[f"{kind}_tokens"] += _as_int(sample.get("diagnostic_tokens"))
         bucket[f"{kind}_characters"] += _as_int(sample.get("characters"))
     return {"model": probe.get("model"), "families": families}
+
+
+def _survival_value(survival: Mapping[Any, Any], checkpoint: int) -> Any:
+    """Read a survival count from int- or string-keyed JSON data."""
+    value = survival.get(str(checkpoint))
+    return survival.get(checkpoint) if value is None else value
 
 
 def _oracle_visible_ok(oracle: OracleResult) -> bool:
@@ -3418,6 +3481,33 @@ def _provenance(corpus: Corpus) -> str:
     return relative
 
 
+def _tool_version(command: Sequence[str]) -> str:
+    try:
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    line = (completed.stdout or completed.stderr).strip().splitlines()
+    return line[0] if line else "unknown"
+
+
+def _tool_versions() -> dict[str, str]:
+    ruff = shutil.which("ruff")
+    ruff_command = (ruff, "--version") if ruff else (sys.executable, "-m", "ruff", "--version")
+    return {
+        "ruff": _tool_version(ruff_command),
+        "mypy": _tool_version((sys.executable, "-m", "mypy", "--version")),
+        "pytest": _tool_version((sys.executable, "-m", "pytest", "--version")),
+    }
+
+
 def _build_report_document(
     corpus: Corpus,
     selected: Sequence[TaskSpec],
@@ -3431,8 +3521,9 @@ def _build_report_document(
     harness_commit: str,
     strictr_commit: str,
     probe: Mapping[str, Any] | None,
-    budget_usd: float,
-    generated_at: str,
+    preflight: PreflightResult | None = None,
+    budget_usd: float = 0.0,
+    generated_at: str = "",
 ) -> dict[str, Any]:
     task_summaries: list[dict[str, Any]] = []
     for task in selected:
@@ -3487,6 +3578,34 @@ def _build_report_document(
         _as_int(_as_mapping(_as_mapping(task.get("arms")).get("compact")).get("resolved"))
         for task in task_summaries
     )
+    raw_at_5 = sum(
+        _as_int(
+            _survival_value(
+                _as_mapping(_as_mapping(_as_mapping(task.get("arms")).get("raw")).get("survival")),
+                5,
+            )
+        )
+        for task in task_summaries
+    )
+    compact_at_5 = sum(
+        _as_int(
+            _survival_value(
+                _as_mapping(
+                    _as_mapping(_as_mapping(task.get("arms")).get("compact")).get("survival")
+                ),
+                5,
+            )
+        )
+        for task in task_summaries
+    )
+    five_turn_sensitivity = {
+        "cap": 5,
+        "raw_resolved": raw_at_5,
+        "raw_runs": raw_runs,
+        "compact_resolved": compact_at_5,
+        "compact_runs": compact_runs,
+        "conclusion_unchanged": (raw_resolved > compact_resolved) == (raw_at_5 > compact_at_5),
+    }
     families = _as_mapping(probe_report.get("families"))
     compact_larger = bool(families) and all(
         _as_int(_as_mapping(value).get("compact_tokens"))
@@ -3534,7 +3653,11 @@ def _build_report_document(
         "command": command,
         "model": settings.model_id,
         "provider": settings.provider,
-        "quantization": settings.provider.rsplit("/", 1)[-1],
+        "quantization": (
+            preflight.quantization
+            if preflight is not None and preflight.quantization is not None
+            else settings.provider.rsplit("/", 1)[-1]
+        ),
         "parameters": {
             "temperature": settings.temperature,
             "max_tokens": settings.max_tokens,
@@ -3545,11 +3668,17 @@ def _build_report_document(
             "date": generated_at[:10],
             "prompt_usd_per_million": settings.max_price_prompt,
             "completion_usd_per_million": settings.max_price_completion,
+            "prompt_usd_per_token": (preflight.prompt_price_usd if preflight is not None else None),
+            "completion_usd_per_token": (
+                preflight.completion_price_usd if preflight is not None else None
+            ),
+            "source": "preflight" if preflight is not None else "guard",
         },
         "environment": {
             "python": platform.python_version(),
             "platform": platform.platform(),
             "machine": platform.machine(),
+            "tool_versions": _tool_versions(),
         },
         "corpus": {
             "task_count": len(selected),
@@ -3573,6 +3702,7 @@ def _build_report_document(
             "abandoned": abandoned,
             "protected_edits": protected_edits,
             "budget_usd": budget_usd,
+            "five_turn_sensitivity": five_turn_sensitivity,
         },
         "tasks": task_summaries,
         "runs": list(records),
@@ -3586,14 +3716,16 @@ def _build_report_document(
 
 
 def _validate_report_document(result: Mapping[str, Any]) -> None:
-    if set(result) != REPORT_FIELDS:
-        missing = sorted(REPORT_FIELDS - set(result))
-        extra = sorted(set(result) - REPORT_FIELDS)
+    payload = dict(result)
+    payload.pop("markdown", None)
+    if set(payload) != REPORT_FIELDS:
+        missing = sorted(REPORT_FIELDS - set(payload))
+        extra = sorted(set(payload) - REPORT_FIELDS)
         raise EvaluationError(
             f"the report document has missing fields {missing} and extra fields {extra}"
         )
-    _check_forbidden_report_fields(result)
-    _reject_unsafe_text(json.dumps(result, sort_keys=True, default=str), "the report document")
+    _check_forbidden_report_fields(payload)
+    _reject_unsafe_text(json.dumps(payload, sort_keys=True, default=str), "the report document")
 
 
 def _check_forbidden_report_fields(value: Any) -> None:

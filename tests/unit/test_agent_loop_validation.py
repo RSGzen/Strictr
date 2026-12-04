@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import shutil
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -209,6 +210,38 @@ def test_validate_task_accepts_a_valid_task(tmp_path: Path) -> None:
     assert result.task_id == TASK_ID
     assert result.ok is True
     assert result.errors == ()
+
+
+@pytest.mark.ac("AC-2")
+def test_validate_task_rejects_mismatched_initial_findings(tmp_path: Path) -> None:
+    task = make_task(tmp_path)
+
+    def mismatched(
+        findings: tuple[str, ...],
+    ) -> Callable[[Path], bench.ArmResult]:
+        def verify(project: Path) -> bench.ArmResult:
+            del project
+            return bench.ArmResult(
+                status="fail",
+                tier="tier0",
+                feedback="syntax-error",
+                exit_code=1,
+                duration_ms=0,
+                truncated=False,
+                findings=findings,
+            )
+
+        return verify
+
+    result = bench.validate_task(
+        task,
+        raw_verifier=mismatched(("raw-only",)),
+        compact_verifier=mismatched(("compact-only",)),
+        check_runner=FakeChecks(),
+    )
+
+    assert result.ok is False
+    assert result.errors
 
 
 @pytest.mark.ac("AC-2")

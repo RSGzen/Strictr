@@ -4,7 +4,7 @@ title: "Agent-loop verification benchmark"
 status: approved
 owner: "Ge Rui Sen"
 created: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-04
 branch: "test/007-agent-loop-benchmark"
 ---
 
@@ -381,14 +381,15 @@ Resolved at Phase 1:
 
 Remaining implementation questions, resolved in Phase 2:
 
-- [ ] Exact task fixtures, reference files, cheat files, mutants, and hidden
-      tests. Owner reviews the final task set before the measured run.
-- [ ] Feedback character cap value. The blueprint proposes 16,000 characters
-      per message; the same cap applies to both arms and truncation is recorded.
-- [ ] Whether to include a Linux smoke run. The measured report is Windows;
-      Linux is optional and reported separately.
-- [ ] Final model slug, provider tag, and price. Revalidate against OpenRouter
-      immediately before the measured run.
+- [x] Exact task fixtures, reference files, cheat files, mutants, and hidden
+      tests. Authored and validated with `--validate-corpus`; owner review is
+      part of the archive gate.
+- [x] Feedback character cap value: 16,000 characters per message; both arms
+      share it and truncation is recorded.
+- [x] Linux smoke run: not run; the measured report is Windows and Linux remains
+      an optional follow-up, not a claim.
+- [x] Final model slug, provider tag, and price: validated by the live canary
+      and preflight; recorded in the report.
 
 ## Revision log
 

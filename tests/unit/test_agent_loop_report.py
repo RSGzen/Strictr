@@ -175,6 +175,14 @@ def report_document() -> dict[str, Any]:
             "verifier_false_negatives": 0,
             "abandoned": 0,
             "budget_usd": 0.002,
+            "five_turn_sensitivity": {
+                "cap": 5,
+                "raw_resolved": 1,
+                "raw_runs": 1,
+                "compact_resolved": 1,
+                "compact_runs": 1,
+                "conclusion_unchanged": True,
+            },
         },
         "tasks": [task],
         "runs": [record],
@@ -293,6 +301,8 @@ def test_markdown_report_contains_every_required_section() -> None:
         "## Limitations",
         "## Interpretation",
         "hypothes",
+        "5-turn cap: raw 1/1; compact 1/1; conclusion unchanged: True",
+        "| T01-lint-unused | raw | 1 | 1 | 1 | 1 | 1 |",
     ):
         assert expected in markdown
 
@@ -450,6 +460,7 @@ def test_run_record_persists_initial_and_per_turn_evidence() -> None:
     assert record["initial_status"] == "fail"
     assert record["initial_tier"] == "tier1-ruff"
     assert record["initial_feedback_characters"] == len(FEEDBACK)
+    assert record["initial_feedback_utf8_bytes"] == len(FEEDBACK.encode())
     assert record["initial_feedback_sha256"] == hashlib.sha256(FEEDBACK.encode()).hexdigest()
     turn = record["turn_records"][0]
     assert turn["outcome"] == "green"
@@ -457,9 +468,26 @@ def test_run_record_persists_initial_and_per_turn_evidence() -> None:
     assert turn["finish_reason"] == "stop"
     assert turn["usage"]["total_tokens"] == 120
     assert turn["feedback_characters"] == len(FEEDBACK)
+    assert turn["feedback_utf8_bytes"] == len(FEEDBACK.encode())
     serialized = json.dumps(record)
     assert FEEDBACK not in serialized
     assert RESPONSE_SENTINEL not in serialized
+
+
+@pytest.mark.ac("AC-9")
+def test_oracle_pass_with_non_resolved_run_is_a_verifier_false_negative() -> None:
+    base = run_result()
+    result = replace(
+        base,
+        status="unresolved",
+        termination_reason="max_turns",
+        oracle=base.oracle,
+    )
+    record = bench.run_record(result, run_index=0)
+
+    failures = bench._failure_records([result], [record])
+
+    assert [failure["kind"] for failure in failures] == ["verifier_false_negative"]
 
 
 @pytest.mark.ac("AC-9")

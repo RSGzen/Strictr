@@ -1,7 +1,7 @@
 # Blueprint: Agent-loop verification benchmark
 
-Status: Phase 1 approved · Spec: `007-agent-loop-benchmark`
-Last updated: 2026-12-03
+Status: Phase 5 fixes applied · Spec: `007-agent-loop-benchmark`
+Last updated: 2026-12-04
 
 ## Purpose
 
@@ -100,10 +100,11 @@ without changing them.
 
 If the module exceeds roughly 1,200 lines during implementation, split pure
 helpers into `scripts/agent_loop/` submodules. Do not split speculatively.
-The WU-2 module is 1,804 lines. The split is deferred to WU-6/Phase 4 because
-the frozen atomic-writer test monkeypatches `scripts.evaluate_agent_loop.os.replace`;
-moving that helper would change the frozen test contract. Revisit before the
-report and OpenRouter code land.
+The final module is approximately 4,667 lines. The split remains an explicit
+owner decision: either split pure analysis/report/probe helpers into
+`scripts/agent_loop/` while keeping the frozen `os.replace` monkeypatch
+compatible, or approve a recorded deferral. The rest of the report and evidence
+are independent of this maintainability item.
 
 ## Public contracts
 
