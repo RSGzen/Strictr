@@ -287,7 +287,8 @@ and Flask are Linux-clean but not Windows-clean, so a Windows subset is a
 follow-up.
 
 The first agent-loop measurement is in
-[evaluations/007-agent-loop.md](evaluations/007-agent-loop.md) (spec `007`). It
+[evaluations/007-agent-loop.md](evaluations/007-agent-loop.md) (spec `007`,
+merged and archived). It
 covers ten committed synthetic tasks, one pinned model/provider, five runs per
 task per arm, and Windows. Raw resolved 48/50 runs and compact resolved 50/50;
 compact feedback was larger than raw in every measured family; two T08

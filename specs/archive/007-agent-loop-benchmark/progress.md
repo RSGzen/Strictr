@@ -1,26 +1,24 @@
 # Progress: Agent-loop verification benchmark
 
-- Phase: 5 Closeout complete (PR prepared; owner merge pending)
+- Phase: Complete (merged and archived)
 - Spec: 007
-- Branch: test/007-agent-loop-benchmark
+- Branch: docs/007-archive (archive PR); feature branch merged at `8138d14`
+  (PR #20) and deleted on origin
+- PR: #20 https://github.com/RSGzen/Strictr/pull/20 (merged)
+- Archive branch: docs/007-archive; archive PR pending owner review
 - Last gate: final read-only audit READY on ACs and evidence at `90252f6`;
   final report at `3ef13b2`; 100 runs, 98 resolved, raw 48/50 and compact 50/50;
   0 tool false passes; 2 T08 raw task false passes; compact feedback larger in
-  every family; 5-turn sensitivity recorded; budget $0.0181; full gate 738
-  passed and 9 skipped; AC coverage and synthetic traceability green; per-turn
-  evidence, UTF-8 bytes, tool versions, actual prices, and per-resolved costs
-  present
+  every family; 5-turn sensitivity recorded; budget $0.0181. Archive gate:
+  738 passed, 9 skipped; format, lint, strict types, and traceability ok
 - Owner decisions (2026-12-04): the module split is deferred to a follow-up
-  refactor; the `AGENTS.md` status update is approved for the post-merge archive
-  PR; the added-file protected-path residual is accepted and documented in the
-  blueprint. Closeout docs are committed at `0c59a50`. `specs/archive/` is
-  untouched, and the spec stays active until the PR merges
+  refactor; the `AGENTS.md` status is updated in this archive PR; the added-file
+  protected-path residual is accepted and documented in the blueprint. Closeout
+  docs are committed at `0c59a50`
 - Frozen tests: WU-1 at `35174e6`; WU-2 at `abdadf8`; WU-3 at `eab7472` plus
   `e318ed1`; WU-4a at `63489c2`; WU-5 at `8a968fd` plus `d09f4fc`; the
   task/tool false-pass and report-evidence addenda are at `cffadc1`/`3ef13b2`
-- Next command: owner reviews and merges the prepared PR; then a separate
-  post-merge docs PR archives spec 007 and updates `AGENTS.md`, following the
-  spec 006 precedent
+- Next command: merge the archive PR.
 - Spec changes: 1.1 ADR impact; 1.2 task-tree hash; 1.3 hidden test prefix
   `test_007_hidden_`; 1.4 third lint task instead of syntax; 1.5 16k output cap;
   1.6 closeout decisions
@@ -37,10 +35,9 @@
   feedback is larger in every family; raw resolves 48/50 and compact 50/50; the
   two raw T08 failures are hidden-only task false passes, not verifier false
   passes. The report is valid and exits 0; no tool false pass was observed
-- Open items: PR merge, post-merge archive with the `AGENTS.md` status update,
-  and the deferred module-split refactor. The added-file protected-path residual
-  is accepted. The measured grid spend is $0.0181; probe/canary and the aborted
-  8192-cap attempt are separate
+- Open items: the module-split follow-up refactor only; no 007 work remains. The
+  added-file protected-path residual is accepted. The measured grid spend is
+  $0.0181; probe/canary and the aborted 8192-cap attempt are separate
 - Live canary: 2026-12-04, model `deepseek/deepseek-v4.1-flash-1017`, pinned
   provider `deepinfra/fp8`, basis `native`, cost `$0.000013`; no scored report
   was written. The key stayed in `.env` and was never printed
@@ -160,5 +157,9 @@
 - 2026-12-04: Owner accepted all three closeout decisions: defer the module
   split to a follow-up refactor, update `AGENTS.md`, and accept the added-file
   protected-path residual. Closeout docs, README, spec revision 1.6, and the PR
-  body are prepared. The archive move and `AGENTS.md` update stay post-merge,
-  following the spec 006 precedent.
+  body are prepared.
+- 2026-12-04: PR #20 merged as `8138d14`; local `main` fast-forwarded and the
+  remote feature branch deleted. Created `docs/007-archive`, moved the spec to
+  `specs/archive/007-agent-loop-benchmark/`, set status `done`, recorded the
+  retrospective, and updated README/AGENTS/evaluation/changelog. Archive gate:
+  738 passed, 9 skipped; traceability ok. Archive PR pending owner review.
